@@ -470,11 +470,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             return false;
         }
 
-        $host = $this->host();
-
-        return ($block->owner_container_type === $host->containerType
-                && $block->owner_container_id === $host->containerId)
-            || $block->owner_container_type === 'orphan';
+        return $block->belongsToHostOrIsOrphan($this->host());
     }
 
     /**
@@ -1749,8 +1745,17 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     {
         return Action::make('editBlockAction')
             ->databaseTransaction()
-            ->beforeFormValidated(function (): void {
-                app(BlockEditData::class)->prepareValidation($this->getMountedActionSchema());
+            ->beforeFormValidated(function (Action $action, array $arguments): void {
+                $this->guardWritable();
+                // Filament saves media relationships before the action callback.
+                $schema = $this->getMountedActionSchema();
+                $edits = app(BlockEditData::class);
+                $block = $edits->lockFormBlock($schema, $arguments);
+                if ($block === null || ! $block->belongsToHostOrIsOrphan($this->host()) || TgsBlock::isLockedForCurrentUser($block->id)) {
+                    $action->cancel();
+                }
+
+                $edits->prepareValidation($schema);
             })
             ->afterFormFilled(function (): void {
                 $this->blockEditItems = app(BlockEditData::class)->captureItems(
@@ -1762,12 +1767,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 $block = TgsModels::block()::find($arguments['block'] ?? null);
                 $this->blockEditOriginal = $block->data ?? [];
 
-                // `id` isn't part of $block->data (a real Eloquent column, not a form
-                // field) — but media-backed blocks (Picture/Gallery) read it via
-                // Get('id') to resolve which Block row their upload attaches to
-                // (TgsBlock::resolveMediaHostBlock()). Without it, $get('id') is
-                // null and firstOrCreate(['id' => null], ...) violates the NOT NULL
-                // constraint on blocks.id.
+                // Keep the ID available to existing custom descriptor forms.
                 return [
                     ...$this->blockEditOriginal,
                     'id' => $arguments['block'] ?? null,
@@ -1775,8 +1775,10 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 ];
             })
             ->schema(function (array $arguments, Schema $schema): array {
+                $block = TgsModels::block()::find($arguments['block'] ?? null);
+                $schema->model($block);
                 $fields = self::blockEditSchema(
-                    TgsModels::block()::find($arguments['block'] ?? null)?->type,
+                    $block?->type,
                     $this->isRootBlockOnEdit($arguments),
                     $this->isCollectionHost(),
                     $schema,
@@ -1836,7 +1838,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             // any block class (Filament's CanBeDisabled::isDisabled() checks the container
             // chain). This governs only what the modal RENDERS; it is not the enforcement
             // boundary (Filament explicitly documents disabled() as UI-only, not security) — the
-            // actual guard is guardWritable() in the action() closure below, untouched by Task 4.
+            // submit is guarded on the server before Filament persists form relationships.
             ->disabledSchema(fn (): bool => $this->readonly)
             // No submit path in view mode (§3): returning false from this closure makes
             // getModalSubmitAction() return null, so the modal's footer offers only the cancel/

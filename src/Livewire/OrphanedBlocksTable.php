@@ -107,8 +107,17 @@ class OrphanedBlocksTable extends Component implements HasActions, HasSchemas
     {
         return Action::make('editBlockAction')
             ->databaseTransaction()
-            ->beforeFormValidated(function (): void {
-                app(BlockEditData::class)->prepareValidation($this->getMountedActionSchema());
+            ->beforeFormValidated(function (Action $action, array $arguments): void {
+                Gate::authorize('tgs.manageLibrary');
+                $schema = $this->getMountedActionSchema();
+                $edits = app(BlockEditData::class);
+                $block = $edits->lockFormBlock($schema, $arguments);
+                if ($block === null || $block->owner_container_type !== 'orphan' || $block->deleted_at !== null
+                    || $block->committed_at === null || TgsBlock::isLockedForCurrentUser($block->id)) {
+                    $action->cancel();
+                }
+
+                $edits->prepareValidation($schema);
             })
             ->afterFormFilled(function (): void {
                 $this->blockEditItems = app(BlockEditData::class)->captureItems(
@@ -126,12 +135,12 @@ class OrphanedBlocksTable extends Component implements HasActions, HasSchemas
                     'id' => $arguments['block'] ?? null,
                 ];
             })
-            ->schema(fn (array $arguments, Schema $schema): array => TgsCanvas::blockEditSchema(
-                TgsModels::block()::find($arguments['block'] ?? null)?->type,
-                true,
-                false,
-                $schema,
-            ))
+            ->schema(function (array $arguments, Schema $schema): array {
+                $block = TgsModels::block()::find($arguments['block'] ?? null);
+                $schema->model($block);
+
+                return TgsCanvas::blockEditSchema($block?->type, true, false, $schema);
+            })
             ->modalHeading(function (array $arguments): string {
                 $label = $arguments['label'] ?? '';
 
