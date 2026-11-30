@@ -66,7 +66,9 @@ class GcBlockTrashCommandTest extends TestCase
 
         $containerDeletion = BlockDeletion::query()->where('block_id', $container->id)->sole();
 
-        $this->artisan('tgs:gc-block-trash')->assertSuccessful();
+        $this->artisan('tgs:gc-block-trash')
+            ->expectsOutputToContain('Processed 0 expired trash entry(ies)')
+            ->assertSuccessful();
 
         $this->assertNotNull(Block::find($container->id));
         $this->assertTrue(BlockPlacement::query()->whereKey($outgoingPlacement->id)->exists());
@@ -74,15 +76,26 @@ class GcBlockTrashCommandTest extends TestCase
         $this->assertTrue(BlockDeletion::query()->whereKey($containerDeletion->id)->exists());
 
         $this->travel(2)->days();
-        $this->artisan('tgs:gc-block-trash')->assertSuccessful();
+        $this->artisan('tgs:gc-block-trash')
+            ->expectsOutputToContain('Processed 1 expired trash entry(ies)')
+            ->assertSuccessful();
 
         $this->assertNull(Block::find($container->id));
         $this->assertFalse(BlockPlacement::query()->whereKey($outgoingPlacement->id)->exists());
-        $this->assertNotNull(Block::find($referencedBlock->id));
+        $this->assertFalse(BlockDeletion::query()->whereKey($containerDeletion->id)->exists());
+
+        $keptReferencedBlock = Block::find($referencedBlock->id);
+        $this->assertSame(['body' => 'Referenced content'], $keptReferencedBlock->data);
+        $this->assertSame($referencedBlockHost->containerType, $keptReferencedBlock->owner_container_type);
+        $this->assertSame($referencedBlockHost->containerId, $keptReferencedBlock->owner_container_id);
+        $this->assertNull($keptReferencedBlock->deleted_at);
+        $this->assertNull($keptReferencedBlock->deleted_op_id);
         $this->assertTrue(BlockPlacement::query()->whereKey($livePlacement->id)->exists());
         $this->assertSame(1, BlockPlacement::query()->where('block_id', $referencedBlock->id)->count());
 
-        $this->artisan('tgs:gc-block-trash')->assertSuccessful();
+        $this->artisan('tgs:gc-block-trash')
+            ->expectsOutputToContain('Processed 0 expired trash entry(ies)')
+            ->assertSuccessful();
 
         $this->assertNotNull(Block::find($referencedBlock->id));
         $this->assertTrue(BlockPlacement::query()->whereKey($livePlacement->id)->exists());
