@@ -87,4 +87,72 @@ class TgsCanvasDeleteActionTest extends TestCase
         $this->assertSame(['content' => 'Shared'], $shared->fresh()->data);
         $this->assertNull($shared->fresh()->deleted_at);
     }
+
+    #[Test]
+    public function the_delete_action_without_a_placement_id_removes_only_the_first_ranked_match(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $shared = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
+        );
+        $neighbor = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Neighbor'],
+        );
+        $secondSharedPlacement = $persistence->insertReference(
+            $host, $host->containerType, $host->containerId, $host->slot, $shared->id,
+        );
+
+        $before = app(CanvasTreeReader::class)->read($host);
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->callAction('deleteBlockAction', arguments: [
+                'block' => $shared->id,
+                'parent' => null,
+                'slot' => null,
+            ])
+            ->assertSuccessful();
+
+        $after = app(CanvasTreeReader::class)->read($host);
+
+        $this->assertSame([$neighbor->id, $shared->id], array_column($after, 'id'));
+        $this->assertSame([$before[1]['placementId'], $secondSharedPlacement->id], array_column($after, 'placementId'));
+        $this->assertNull($shared->fresh()->deleted_at);
+    }
+
+    #[Test]
+    public function the_delete_action_does_not_accept_a_placement_id_from_another_slot(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $shared = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
+        );
+        $parent = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'column', [],
+        );
+        $nestedPlacement = $persistence->insertReference(
+            $host, 'block', $parent->id, 'content', $shared->id,
+        );
+
+        $before = app(CanvasTreeReader::class)->read($host);
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->callAction('deleteBlockAction', arguments: [
+                'block' => $shared->id,
+                'placementId' => $nestedPlacement->id,
+                'parent' => null,
+                'slot' => null,
+            ])
+            ->assertSuccessful();
+
+        $after = app(CanvasTreeReader::class)->read($host);
+
+        $this->assertSame(array_column($before, 'placementId'), array_column($after, 'placementId'));
+        $this->assertSame($nestedPlacement->id, $after[1]['slots']['content'][0]['placementId']);
+        $this->assertSame($shared->id, $after[1]['slots']['content'][0]['id']);
+        $this->assertNull($shared->fresh()->deleted_at);
+    }
 }
