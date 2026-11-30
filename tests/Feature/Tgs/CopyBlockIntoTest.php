@@ -108,7 +108,9 @@ class CopyBlockIntoTest extends TestCase
             $this->assertSame($clone->data['uuid'], $cloneMedia->getCustomProperty('uuid'));
             $this->assertMediaFilesExist($cloneMedia);
             $this->assertCount(2, $this->mediaRows());
-            $this->assertCount(10, $this->fileHashes());
+            $transactionFiles = $this->fileHashes();
+            $this->assertCount(10, $transactionFiles);
+            $this->assertMediaCopyMatches($sourceMedia, $cloneMedia, $baselineFiles, $transactionFiles);
         } finally {
             $connection->rollBack();
         }
@@ -160,12 +162,21 @@ class CopyBlockIntoTest extends TestCase
 
         $committedFiles = $this->fileHashes();
         $this->assertCount(10, $committedFiles);
+        $this->assertMediaCopyMatches($sourceMedia, $cloneMedia, $baselineFiles, $committedFiles);
+    }
+
+    /**
+     * @param  array<string, string>  $sourceFiles
+     * @param  array<string, string>  $copiedFiles
+     */
+    private function assertMediaCopyMatches(Media $sourceMedia, Media $cloneMedia, array $sourceFiles, array $copiedFiles): void
+    {
         foreach (['', ...self::CONVERSIONS] as $conversion) {
             $sourcePath = ltrim($sourceMedia->getPathRelativeToRoot($conversion), '/');
             $clonePath = ltrim($cloneMedia->getPathRelativeToRoot($conversion), '/');
             $this->assertNotSame($sourcePath, $clonePath);
-            $this->assertSame($baselineFiles[$sourcePath], $committedFiles[$sourcePath]);
-            $this->assertSame($committedFiles[$sourcePath], $committedFiles[$clonePath]);
+            $this->assertSame($sourceFiles[$sourcePath], $copiedFiles[$sourcePath]);
+            $this->assertSame($copiedFiles[$sourcePath], $copiedFiles[$clonePath]);
         }
     }
 
