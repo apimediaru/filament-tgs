@@ -543,7 +543,7 @@ class CanvasPersistence
      *
      * Заменяет исходный placement на placement на клон в ТОЙ ЖЕ позиции (соседей не
      * сдвигает, новый placement не создаёт). Возвращает null, если такого placement
-     * (container*, slot, block_id=foreignBlockId) не существует.
+     * (container*, slot, block_id=foreignBlockId, placementId если передан) не существует.
      */
     public function detachBlock(
         HostDescriptor $host,
@@ -552,13 +552,16 @@ class CanvasPersistence
         string $slot,
         string $foreignBlockId,
         bool $detachNested = false,
+        ?int $placementId = null,
     ): ?Block {
-        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $foreignBlockId, $detachNested): ?Block {
+        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $foreignBlockId, $detachNested, $placementId): ?Block {
             $placement = TgsModels::placement()::query()
                 ->where('container_type', $containerType)
                 ->where('container_id', $containerId)
                 ->where('slot', $slot)
                 ->where('block_id', $foreignBlockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
             if ($placement === null) {

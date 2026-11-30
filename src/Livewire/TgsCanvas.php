@@ -1741,6 +1741,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     $arguments['slot'],
                     $arguments['block'],
                     (bool) ($data['detachNested'] ?? false),
+                    isset($arguments['placementId']) ? (int) $arguments['placementId'] : null,
                 );
                 $this->markSaved();
             });
