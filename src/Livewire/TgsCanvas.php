@@ -617,7 +617,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
     /**
      * Отображаемая метка блока по id (Этап 4, Слайс E) — тип резолвится напрямую из БД, т.к.
-     * deleteBlockAction()'s arguments несут только id/parent/slot, не type (в отличие от
+     * deleteBlockAction()'s arguments несут только id/placementId/parent/slot, не type (в отличие от
      * editBlockAction). Собственное имя блока (`\ApiMedia\Tgs\Support\TgsModels::block()::$name`), если задано, предпочтительнее
      * generic-метки типа — тот же приоритет, что и `TgsTrashDrawer::describeEntry()`'s preview.
      */
@@ -1385,7 +1385,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         $this->markSaved();
     }
 
-    public function deleteRootBlock(string $blockId): void
+    public function deleteRootBlock(string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -1395,12 +1395,12 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
         $host = $this->host();
         app(CanvasPersistence::class)->deleteBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, $blockId,
+            $host, $host->containerType, $host->containerId, $host->slot, $blockId, $placementId,
         );
         $this->markSaved();
     }
 
-    public function deleteChildBlock(string $parentBlockId, string $slot, string $blockId): void
+    public function deleteChildBlock(string $parentBlockId, string $slot, string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -1413,7 +1413,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         }
 
         app(CanvasPersistence::class)->deleteBlock(
-            $this->host(), 'block', $parentBlockId, $slot, $blockId,
+            $this->host(), 'block', $parentBlockId, $slot, $blockId, $placementId,
         );
         $this->markSaved();
     }
@@ -1643,6 +1643,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 }
 
                 $parent = $arguments['parent'] ?? null;
+                $placementId = isset($arguments['placementId']) ? (int) $arguments['placementId'] : null;
                 if (($data['deleteChoice'] ?? null) === 'force') {
                     Gate::authorize('tgs.deleteEverywhere');
                 }
@@ -1662,9 +1663,9 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 }
 
                 if ($parent === null) {
-                    $this->deleteRootBlock($blockId);
+                    $this->deleteRootBlock($blockId, $placementId);
                 } else {
-                    $this->deleteChildBlock($parent, (string) $arguments['slot'], $blockId);
+                    $this->deleteChildBlock($parent, (string) $arguments['slot'], $blockId, $placementId);
                 }
             });
     }

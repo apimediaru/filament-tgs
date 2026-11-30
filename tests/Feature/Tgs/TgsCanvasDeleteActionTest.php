@@ -5,6 +5,7 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
 use ApiMedia\Tgs\Services\CanvasPersistence;
+use ApiMedia\Tgs\Services\CanvasTreeReader;
 use ApiMedia\Tgs\Support\HostDescriptor;
 use ApiMedia\Tgs\Tests\TgsUiTestCase as TestCase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -46,5 +47,44 @@ class TgsCanvasDeleteActionTest extends TestCase
             ->assertSuccessful();
 
         $this->assertNotNull(Block::find($child->id)?->deleted_at, 'block must be soft-deleted, not gone');
+    }
+
+    #[Test]
+    public function the_delete_action_removes_only_the_selected_reused_placement(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $shared = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
+        );
+        $neighbor = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Neighbor'],
+        );
+        $secondSharedPlacement = $persistence->insertReference(
+            $host, $host->containerType, $host->containerId, $host->slot, $shared->id,
+        );
+
+        $before = app(CanvasTreeReader::class)->read($host);
+        $firstSharedPlacementId = $before[0]['placementId'];
+        $firstSharedRank = $shared->placements()->findOrFail($firstSharedPlacementId)->rank;
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->assertSeeHtml("\\u0022placementId\\u0022:{$secondSharedPlacement->id}")
+            ->callAction('deleteBlockAction', arguments: [
+                'block' => $shared->id,
+                'placementId' => $secondSharedPlacement->id,
+                'parent' => null,
+                'slot' => null,
+            ])
+            ->assertSuccessful();
+
+        $after = app(CanvasTreeReader::class)->read($host);
+
+        $this->assertSame([$shared->id, $neighbor->id], array_column($after, 'id'));
+        $this->assertSame([$firstSharedPlacementId, $before[1]['placementId']], array_column($after, 'placementId'));
+        $this->assertSame($firstSharedRank, $shared->placements()->findOrFail($firstSharedPlacementId)->rank);
+        $this->assertSame(['content' => 'Shared'], $shared->fresh()->data);
+        $this->assertNull($shared->fresh()->deleted_at);
     }
 }

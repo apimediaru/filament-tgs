@@ -1162,8 +1162,9 @@ class CanvasPersistence
         string $containerId,
         string $slot,
         string $blockId,
+        ?int $placementId = null,
     ): void {
-        DB::transaction(function () use ($host, $containerType, $containerId, $slot, $blockId): void {
+        DB::transaction(function () use ($host, $containerType, $containerId, $slot, $blockId, $placementId): void {
             // Этап 4, Слайс B: capture the root's positional anchor (rank-neighbours in the
             // slot it's about to be unlinked from) BEFORE the placement row disappears below —
             // there's nothing left to derive it from afterwards. A single transaction_id (one
@@ -1176,19 +1177,20 @@ class CanvasPersistence
                     'slot' => $slot,
                 ]))
                 ->where('block_id', $blockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
-            $anchor = $targetPlacement !== null ? $this->anchorForPlacement($targetPlacement) : null;
+            if ($targetPlacement === null) {
+                return;
+            }
+
+            $anchor = $this->anchorForPlacement($targetPlacement);
 
             // Removing this one edge is all it takes — fractional ranks need no compaction of
             // the remaining siblings afterwards (unlike the old dense-integer `position`, which
             // required renumbering everything after the removed row).
-            TgsModels::placement()::query()
-                ->where('container_type', $containerType)
-                ->where('container_id', $containerId)
-                ->where('slot', $slot)
-                ->where('block_id', $blockId)
-                ->delete();
+            $targetPlacement->delete();
 
             $this->cascadeOwnedSubtree($host, $blockId, (string) Str::ulid(), $this->resolveCanvasId($host), $anchor);
 
@@ -1467,7 +1469,7 @@ class CanvasPersistence
                 $clone->save();
             }
 
-            $this->deleteBlock($pageHost, $containerType, $containerId, $slot, $sourceBlockId);
+            $this->deleteBlock($pageHost, $containerType, $containerId, $slot, $sourceBlockId, $sourcePlacement->id);
 
             $reference = $this->insertReference($pageHost, $containerType, $containerId, $slot, $clone->id);
 
