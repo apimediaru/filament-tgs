@@ -11,7 +11,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Throwable;
 
 /** @internal */
-final class MediaRollbackCleanup
+final class MediaTransactionCleanup
 {
     public static function register(Connection $connection, Media $media): void
     {

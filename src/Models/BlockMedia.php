@@ -3,7 +3,7 @@
 namespace ApiMedia\Tgs\Models;
 
 use ApiMedia\Tgs\Support\Media\ConversionCollection;
-use ApiMedia\Tgs\Support\Media\MediaRollbackCleanup;
+use ApiMedia\Tgs\Support\Media\MediaTransactionCleanup;
 use ApiMedia\Tgs\Support\Media\UrlGeneratorFactory;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
@@ -15,11 +15,11 @@ class BlockMedia extends Media
     protected static function booted(): void
     {
         static::created(static function (BlockMedia $media): void {
-            MediaRollbackCleanup::register($media->getConnection(), $media);
+            MediaTransactionCleanup::register($media->getConnection(), $media);
         });
 
         static::deleted(static function (BlockMedia $media): void {
-            MediaRollbackCleanup::deleteFilesAfterCommit($media->getConnection(), $media);
+            MediaTransactionCleanup::deleteFilesAfterCommit($media->getConnection(), $media);
         });
     }
 
