@@ -342,7 +342,7 @@ class CanvasPersistence
     /**
      * Вставляет уже существующий блок как ссылку: общий placement на чужой `block_id`,
      * без клонирования и без смены владельца блока (в отличие от `duplicateBlock()`).
-     * Возвращает null, если блок с `$blockId` не существует.
+     * Возвращает null, если блок с `$blockId` не существует или находится в корзине.
      */
     public function insertReference(
         HostDescriptor $host,
@@ -356,7 +356,7 @@ class CanvasPersistence
             // Этап 4: a soft-deleted block sits in the trash — reject inserting a reference to
             // it exactly like a non-existent block, rather than resurrecting it as a live
             // placement behind the trash bin's back.
-            if (TgsModels::block()::query()->whereNull('deleted_at')->find($blockId) === null) {
+            if (TgsModels::block()::alive()->find($blockId) === null) {
                 return null;
             }
 
@@ -502,7 +502,7 @@ class CanvasPersistence
      * независимо от исходного владения — используется для вставки-копией из
      * библиотеки блоков и для «добавить в библиотеку».
      *
-     * Возвращает null, если `sourceBlockId` не существует.
+     * Возвращает null, если `sourceBlockId` не существует или находится в корзине.
      */
     public function copyBlockInto(
         HostDescriptor $targetHost,
@@ -513,7 +513,7 @@ class CanvasPersistence
         ?int $position = null,
     ): ?Block {
         return DB::transaction(function () use ($targetHost, $containerType, $containerId, $slot, $sourceBlockId, $position): ?Block {
-            if (TgsModels::block()::find($sourceBlockId) === null) {
+            if (TgsModels::block()::alive()->find($sourceBlockId) === null) {
                 return null;
             }
 

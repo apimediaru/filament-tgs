@@ -5,6 +5,10 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+### Fixed
+
+- Require restoring a trashed block before copying or referencing it, including insertion by a saved token.
+
 ## [0.1.6] - 2026-11-23
 
 ### Added

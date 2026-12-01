@@ -883,35 +883,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function insertFromLibrary(string $libraryBlockId, bool $asCopy): void
     {
-        $this->guardWritable();
-
-        $target = $this->resolvePickerTarget();
-        if ($target === null) {
-            $this->closePicker();
-
-            return;
-        }
-
-        $libraryBlockType = TgsModels::block()::find($libraryBlockId)?->type;
-        $allowedTypes = array_column($this->getPickerBlocksProperty(), 'type');
-
-        if ($libraryBlockType === null || ! in_array($libraryBlockType, $allowedTypes, true)) {
-            return;
-        }
-
-        $host = $this->host();
-        [$containerType, $containerId, $slot] = $target;
-
-        $persistence = app(CanvasPersistence::class);
-
-        if ($asCopy) {
-            $persistence->copyBlockInto($host, $containerType, $containerId, $slot, $libraryBlockId, $this->pickerPosition);
-        } else {
-            $persistence->insertReference($host, $containerType, $containerId, $slot, $libraryBlockId, $this->pickerPosition);
-        }
-
-        $this->markSaved();
-        $this->closePicker();
+        $this->insertExistingBlock($libraryBlockId, $asCopy);
     }
 
     /**
@@ -929,6 +901,11 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function insertFromToken(string $token, bool $asCopy): void
     {
+        $this->insertExistingBlock($token, $asCopy);
+    }
+
+    private function insertExistingBlock(string $blockId, bool $asCopy): void
+    {
         $this->guardWritable();
 
         $target = $this->resolvePickerTarget();
@@ -938,10 +915,10 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             return;
         }
 
-        $tokenBlockType = TgsModels::block()::find($token)?->type;
+        $blockType = TgsModels::block()::alive()->find($blockId)?->type;
         $allowedTypes = array_column($this->getPickerBlocksProperty(), 'type');
 
-        if ($tokenBlockType === null || ! in_array($tokenBlockType, $allowedTypes, true)) {
+        if ($blockType === null || ! in_array($blockType, $allowedTypes, true)) {
             return;
         }
 
@@ -950,10 +927,12 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
         $persistence = app(CanvasPersistence::class);
 
-        if ($asCopy) {
-            $persistence->copyBlockInto($host, $containerType, $containerId, $slot, $token, $this->pickerPosition);
-        } else {
-            $persistence->insertReference($host, $containerType, $containerId, $slot, $token, $this->pickerPosition);
+        $inserted = $asCopy
+            ? $persistence->copyBlockInto($host, $containerType, $containerId, $slot, $blockId, $this->pickerPosition)
+            : $persistence->insertReference($host, $containerType, $containerId, $slot, $blockId, $this->pickerPosition);
+
+        if ($inserted === null) {
+            return;
         }
 
         $this->markSaved();
@@ -1263,7 +1242,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     ->label(__('tgs::filament.tgs.canvas.token.field_label'))
                     ->required()
                     ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                        $block = TgsModels::block()::find($value);
+                        $block = TgsModels::block()::alive()->find($value);
 
                         if ($block === null) {
                             $fail(__('tgs::filament.tgs.canvas.token.errors.not_found'));

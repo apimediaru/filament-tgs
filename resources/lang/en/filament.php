@@ -117,7 +117,7 @@ return [
                 'field_label' => 'Block ID',
                 'insert_button' => 'Insert',
                 'errors' => [
-                    'not_found' => 'No block found with this ID.',
+                    'not_found' => 'No block found with this ID, or the block is in trash.',
                     'type_not_allowed' => 'This block type cannot be inserted here.',
                     'cycle' => 'A block cannot be inserted into itself or its own nested content.',
                 ],
