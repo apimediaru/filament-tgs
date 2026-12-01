@@ -5,6 +5,7 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 use ApiMedia\Tgs\Livewire\OrphanedBlocksTable;
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
+use ApiMedia\Tgs\Models\BlockMedia;
 use ApiMedia\Tgs\Services\CanvasPersistence;
 use ApiMedia\Tgs\Support\BlockEditData;
 use ApiMedia\Tgs\Tests\TgsUiTestCase;
@@ -95,6 +96,47 @@ class BlockMediaOwnerTest extends TgsUiTestCase
 
         $editor->callMountedAction()->assertHasNoErrors()->assertActionNotMounted('editBlockAction');
         $this->assertSame([], $picture->refresh()->data);
+    }
+
+    #[Test]
+    public function trashing_a_block_with_its_editor_open_cancels_the_form_before_upload_validation(): void
+    {
+        $canvas = TgsDemo::factory()->create()->canvas('content');
+        $host = $canvas->hostDescriptor();
+        $persistence = app(CanvasPersistence::class);
+        $picture = $persistence->addBlock($host, $host->containerType, $host->containerId, $host->slot, 'picture', []);
+        $editor = Livewire::test(TgsCanvas::class, ['canvasId' => $canvas->id])
+            ->mountAction('editBlockAction', ['block' => $picture->id, 'type' => 'picture']);
+
+        $persistence->deleteBlock($host, $host->containerType, $host->containerId, $host->slot, $picture->id);
+        $this->assertNotNull($picture->refresh()->deleted_at);
+        $editor->callMountedAction()->assertHasNoErrors()->assertActionNotMounted('editBlockAction');
+        $this->assertSame([], $picture->refresh()->data);
+    }
+
+    #[Test]
+    public function a_save_already_in_progress_finishes_the_picture_and_its_caption_together(): void
+    {
+        $canvas = TgsDemo::factory()->create()->canvas('content');
+        $host = $canvas->hostDescriptor();
+        $persistence = app(CanvasPersistence::class);
+        $column = $persistence->addBlock($host, $host->containerType, $host->containerId, $host->slot, 'double_column', []);
+        $picture = $persistence->addBlock($host, 'block', $column->id, 'left', 'picture', ['uuid' => 'cover']);
+        // Put a lock on the parent between Filament saving the upload and saving the block data.
+        BlockMedia::created(function (BlockMedia $media) use ($persistence, $host, $column, $picture): void {
+            if ($media->model_id === $picture->id) {
+                $persistence->setLock($host, $column->id, true);
+            }
+        });
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $canvas->id])
+            ->mountAction('editBlockAction', ['block' => $picture->id, 'type' => 'picture'])
+            ->fillForm(['image' => [UploadedFile::fake()->image('cover.jpg')], 'caption' => 'Cover'])
+            ->callMountedAction()->assertHasNoErrors();
+
+        $this->assertTrue($column->refresh()->is_locked);
+        $this->assertSame('cover', $picture->refresh()->getMedia(Block::getContentMediaCollectionName())->sole()->getCustomProperty('uuid'));
+        $this->assertSame('Cover', $picture->data['caption'] ?? null);
     }
 
     #[Test]

@@ -96,6 +96,17 @@ class OrphanedBlocksTable extends Component implements HasActions, HasSchemas
         ];
     }
 
+    private function lockEditableBlock(Schema $schema, array $arguments): ?Block
+    {
+        Gate::authorize('tgs.manageLibrary');
+        $block = app(BlockEditData::class)->lockFormBlock($schema, $arguments);
+        if ($block === null || $block->owner_container_type !== 'orphan' || $block->committed_at === null || TgsBlock::isLockedForCurrentUser($block->id)) {
+            return null;
+        }
+
+        return $block;
+    }
+
     /**
      * Упрощённая версия TgsCanvas::editBlockAction() — трактует каждый осиротевший блок как
      * "root" при вызове публичной TgsCanvas::blockEditSchema() (нет read-only режима, нет
@@ -108,16 +119,14 @@ class OrphanedBlocksTable extends Component implements HasActions, HasSchemas
         return Action::make('editBlockAction')
             ->databaseTransaction()
             ->beforeFormValidated(function (Action $action, array $arguments): void {
-                Gate::authorize('tgs.manageLibrary');
                 $schema = $this->getMountedActionSchema();
-                $edits = app(BlockEditData::class);
-                $block = $edits->lockFormBlock($schema, $arguments);
-                if ($block === null || $block->owner_container_type !== 'orphan' || $block->deleted_at !== null
-                    || $block->committed_at === null || TgsBlock::isLockedForCurrentUser($block->id)) {
+                $block = $this->lockEditableBlock($schema, $arguments);
+                if ($block === null) {
                     $action->cancel();
                 }
 
-                $edits->prepareValidation($schema);
+                $schema->model($block);
+                app(BlockEditData::class)->prepareValidation($schema);
             })
             ->afterFormFilled(function (): void {
                 $this->blockEditItems = app(BlockEditData::class)->captureItems(
@@ -147,19 +156,14 @@ class OrphanedBlocksTable extends Component implements HasActions, HasSchemas
                 return __('tgs::filament.tgs.canvas.block_modal.edit', ['block' => $label]);
             })
             ->action(function (array $data, array $arguments, Schema $schema): void {
-                Gate::authorize('tgs.manageLibrary');
-                $blockId = $arguments['block'];
-
-                if (TgsBlock::isLockedForCurrentUser($blockId)) {
+                $block = $schema->getComponents() === [] ? $this->lockEditableBlock($schema, $arguments) : $schema->getRecord();
+                if (! $block instanceof Block) {
                     return;
                 }
 
-                $block = TgsModels::block()::query()->lockForUpdate()->find($blockId);
-                if ($block !== null) {
-                    $data = app(BlockEditData::class)->merge($block->data, $data, $schema, $this->blockEditItems);
-                }
+                $data = app(BlockEditData::class)->merge($block->data, $data, $schema, $this->blockEditItems);
 
-                app(CanvasPersistence::class)->editBlockData(new HostDescriptor('orphan', 'unknown', ''), $blockId, $data);
+                app(CanvasPersistence::class)->editBlockData(new HostDescriptor('orphan', 'unknown', ''), $block->id, $data);
 
                 Notification::make()
                     ->title(__('tgs::filament.tgs.canvas.notifications.block_updated'))

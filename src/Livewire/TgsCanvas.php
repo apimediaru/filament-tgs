@@ -1741,21 +1741,31 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             });
     }
 
+    private function lockEditableBlock(Schema $schema, array $arguments): ?Block
+    {
+        $this->guardWritable();
+        $block = app(BlockEditData::class)->lockFormBlock($schema, $arguments);
+        if ($block === null || ! $block->belongsToHostOrIsOrphan($this->host()) || TgsBlock::isLockedForCurrentUser($block->id)) {
+            return null;
+        }
+
+        return $block;
+    }
+
     public function editBlockAction(): Action
     {
         return Action::make('editBlockAction')
             ->databaseTransaction()
             ->beforeFormValidated(function (Action $action, array $arguments): void {
-                $this->guardWritable();
-                // Filament saves media relationships before the action callback.
                 $schema = $this->getMountedActionSchema();
-                $edits = app(BlockEditData::class);
-                $block = $edits->lockFormBlock($schema, $arguments);
-                if ($block === null || ! $block->belongsToHostOrIsOrphan($this->host()) || TgsBlock::isLockedForCurrentUser($block->id)) {
+                $block = $this->lockEditableBlock($schema, $arguments);
+                if ($block === null) {
                     $action->cancel();
                 }
 
-                $edits->prepareValidation($schema);
+                // The same admission covers the upload and block data in this transaction.
+                $schema->model($block);
+                app(BlockEditData::class)->prepareValidation($schema);
             })
             ->afterFormFilled(function (): void {
                 $this->blockEditItems = app(BlockEditData::class)->captureItems(
@@ -1846,9 +1856,9 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             // submit action untouched.
             ->modalSubmitAction(fn (): ?bool => $this->readonly ? false : null)
             ->action(function (array $data, array $arguments, Schema $schema): void {
-                $this->guardWritable();
-
-                if (TgsBlock::isLockedForCurrentUser($arguments['block'] ?? null)) {
+                // Filament skips beforeFormValidated when an edit form has no fields.
+                $block = $schema->getComponents() === [] ? $this->lockEditableBlock($schema, $arguments) : $schema->getRecord();
+                if (! $block instanceof Block) {
                     return;
                 }
 
@@ -1859,11 +1869,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 $name = trim((string) ($data['_name'] ?? ''));
                 unset($data['_name']);
 
-                $block = TgsModels::block()::query()->lockForUpdate()->find($arguments['block']);
-                $wasDraft = $block !== null && $block->committed_at === null;
-                if ($block !== null) {
-                    $data = app(BlockEditData::class)->merge($block->data, $data, $schema, $this->blockEditItems);
-                }
+                $wasDraft = $block->committed_at === null;
+                $data = app(BlockEditData::class)->merge($block->data, $data, $schema, $this->blockEditItems);
 
                 if ($wasDraft) {
                     // ADR-020: черновик — сабмит коммитит и размещает атомарно.
@@ -1878,7 +1885,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     );
                     $this->draftBlockId = null;
                 } else {
-                    app(CanvasPersistence::class)->editBlockData($this->host(), $arguments['block'], $data);
+                    app(CanvasPersistence::class)->editBlockData($this->host(), $block->id, $data);
                 }
 
                 // Task 6/5: `name` is a real column, written separately from the `data` JSON
@@ -1886,7 +1893,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 // `_name` field was actually in the schema (canNameBlockOnEdit()), but guard
                 // again here since $data is client-suppliable.
                 if ($this->canNameBlockOnEdit($arguments)) {
-                    app(CanvasPersistence::class)->renameBlock($this->host(), $arguments['block'], $name);
+                    app(CanvasPersistence::class)->renameBlock($this->host(), $block->id, $name);
                 }
 
                 $this->markSaved();

@@ -20,7 +20,7 @@ final class BlockEditData
             return null;
         }
 
-        return $record->newQuery()->whereKey($record->getKey())->lockForUpdate()->first();
+        return $record->newQuery()->alive()->whereKey($record->getKey())->lockForUpdate()->first();
     }
 
     public function prepareValidation(Schema $schema, bool $writable = true): void
