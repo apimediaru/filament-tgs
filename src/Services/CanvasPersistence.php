@@ -1288,7 +1288,7 @@ class CanvasPersistence
 
             $this->cascadeOwnedSubtree($host, $blockId, (string) Str::ulid(), $this->resolveCanvasId($host), $anchor);
 
-            $this->signalChanged($host, [$blockId]);
+            $this->signalChanged($host, $containerType === 'block' ? [$blockId, $containerId] : [$blockId]);
         });
     }
 
