@@ -4,6 +4,8 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
+use ApiMedia\Tgs\Models\BlockDeletion;
+use ApiMedia\Tgs\Models\BlockPlacement;
 use ApiMedia\Tgs\Services\CanvasPersistence;
 use ApiMedia\Tgs\Services\CanvasTreeReader;
 use ApiMedia\Tgs\Support\HostDescriptor;
@@ -52,18 +54,7 @@ class TgsCanvasDeleteActionTest extends TestCase
     #[Test]
     public function the_delete_action_removes_only_the_selected_reused_placement(): void
     {
-        $demo = TgsDemo::factory()->create();
-        $host = HostDescriptor::forModelSlot($demo, 'content');
-        $persistence = app(CanvasPersistence::class);
-        $shared = $persistence->addBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
-        );
-        $neighbor = $persistence->addBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Neighbor'],
-        );
-        $secondSharedPlacement = $persistence->insertReference(
-            $host, $host->containerType, $host->containerId, $host->slot, $shared->id,
-        );
+        [$demo, $host, $shared, $neighbor, $secondSharedPlacement] = $this->reusedBlockWithNeighbor();
 
         $before = app(CanvasTreeReader::class)->read($host);
         $firstSharedPlacementId = $before[0]['placementId'];
@@ -86,23 +77,15 @@ class TgsCanvasDeleteActionTest extends TestCase
         $this->assertSame($firstSharedRank, $shared->placements()->findOrFail($firstSharedPlacementId)->rank);
         $this->assertSame(['content' => 'Shared'], $shared->fresh()->data);
         $this->assertNull($shared->fresh()->deleted_at);
+        $this->assertSame($host->containerType, $shared->fresh()->owner_container_type);
+        $this->assertSame($host->containerId, $shared->fresh()->owner_container_id);
+        $this->assertFalse(BlockDeletion::query()->where('block_id', $shared->id)->exists());
     }
 
     #[Test]
     public function the_delete_action_without_a_placement_id_removes_only_the_first_ranked_match(): void
     {
-        $demo = TgsDemo::factory()->create();
-        $host = HostDescriptor::forModelSlot($demo, 'content');
-        $persistence = app(CanvasPersistence::class);
-        $shared = $persistence->addBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
-        );
-        $neighbor = $persistence->addBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Neighbor'],
-        );
-        $secondSharedPlacement = $persistence->insertReference(
-            $host, $host->containerType, $host->containerId, $host->slot, $shared->id,
-        );
+        [$demo, $host, $shared, $neighbor, $secondSharedPlacement] = $this->reusedBlockWithNeighbor();
 
         $before = app(CanvasTreeReader::class)->read($host);
 
@@ -154,5 +137,24 @@ class TgsCanvasDeleteActionTest extends TestCase
         $this->assertSame($nestedPlacement->id, $after[1]['slots']['content'][0]['placementId']);
         $this->assertSame($shared->id, $after[1]['slots']['content'][0]['id']);
         $this->assertNull($shared->fresh()->deleted_at);
+    }
+
+    /** @return array{TgsDemo, HostDescriptor, Block, Block, BlockPlacement} */
+    private function reusedBlockWithNeighbor(): array
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $shared = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
+        );
+        $neighbor = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Neighbor'],
+        );
+        $secondSharedPlacement = $persistence->insertReference(
+            $host, $host->containerType, $host->containerId, $host->slot, $shared->id,
+        );
+
+        return [$demo, $host, $shared, $neighbor, $secondSharedPlacement];
     }
 }

@@ -1822,13 +1822,17 @@ class CanvasPersistence
         }
 
         if (TgsModels::placement()::query()->where('block_id', $blockId)->exists()) {
-            // Пережил своего владельца (ещё используется где-то ещё) — переоткрепляем на
+            $stillUsedByOwner = collect($this->resolveUsagePlaces($blockId, liveOnly: true))
+                ->contains(fn (HostDescriptor $root): bool => $root->containerType === $block->owner_container_type
+                    && $root->containerId === $block->owner_container_id);
+
+            // Пережил своего владельца только во внешнем хосте — переоткрепляем на
             // orphan-sentinel вместо того чтобы owner_container_* продолжал указывать на
             // хост, который блок больше не содержит (или которого может уже не быть).
             // Иначе isForeignBlock()/blockBelongsToHost() считает блок "чужим" НАВСЕГДА для
             // любого живого хоста, включая того, кто им реально пользуется, — orphan уже
             // трактуется этими проверками как "свой" для кого угодно.
-            if ($block->owner_container_type !== 'orphan') {
+            if (! $stillUsedByOwner && $block->owner_container_type !== 'orphan') {
                 $block->update(TgsModels::block()::unclaimedOwner());
             }
 
