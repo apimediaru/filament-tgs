@@ -374,11 +374,11 @@ class CacheInvalidationTest extends TestCase
         };
         Route::get('/api/articles/{article}', static fn (string $article): array => $cachedResponse(
             CacheInvalidationArticleHost::findOrFail($article),
-            "test:article-builds:{$article}",
+            $articleBuilds,
         ));
         Route::get('/api/news/{news}', static fn (string $news): array => $cachedResponse(
             CacheInvalidationNewsHost::findOrFail($news),
-            "test:news-builds:{$news}",
+            $newsBuilds,
         ));
 
         foreach (["/api/articles/{$article->getKey()}", "/api/news/{$news->getKey()}"] as $uri) {
