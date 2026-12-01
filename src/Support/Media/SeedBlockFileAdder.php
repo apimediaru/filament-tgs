@@ -21,9 +21,6 @@ final class SeedBlockFileAdder extends FileAdder
         $block = $this->subject;
         $media->setRelation('model', $block);
 
-        // Spatie can throw after copying the file and before returning the media.
-        MediaRollbackCleanup::register($block->getConnection(), $media);
-
         parent::attachMedia($media);
     }
 }

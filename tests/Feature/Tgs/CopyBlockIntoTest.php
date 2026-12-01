@@ -3,10 +3,10 @@
 namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 
 use ApiMedia\Tgs\Models\Block;
-use ApiMedia\Tgs\Models\BlockMedia;
 use ApiMedia\Tgs\Models\BlockPlacement;
 use ApiMedia\Tgs\Services\CanvasPersistence;
 use ApiMedia\Tgs\Support\HostDescriptor;
+use ApiMedia\Tgs\Tests\Support\Tgs\AssertsBlockMediaState;
 use ApiMedia\Tgs\Tests\TestCase;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\UploadedFile;
@@ -16,14 +16,10 @@ use PHPUnit\Framework\Attributes\Test;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Workbench\App\Models\TgsDemo;
 
-use function hash;
-use function ksort;
-
 class CopyBlockIntoTest extends TestCase
 {
+    use AssertsBlockMediaState;
     use DatabaseMigrations;
-
-    private const CONVERSIONS = ['tiny', 'thumb', 'medium', 'large'];
 
     protected function setUp(): void
     {
@@ -171,7 +167,7 @@ class CopyBlockIntoTest extends TestCase
      */
     private function assertMediaCopyMatches(Media $sourceMedia, Media $cloneMedia, array $sourceFiles, array $copiedFiles): void
     {
-        foreach (['', ...self::CONVERSIONS] as $conversion) {
+        foreach (['', ...self::MEDIA_CONVERSIONS] as $conversion) {
             $sourcePath = ltrim($sourceMedia->getPathRelativeToRoot($conversion), '/');
             $clonePath = ltrim($cloneMedia->getPathRelativeToRoot($conversion), '/');
             $this->assertNotSame($sourcePath, $clonePath);
@@ -199,34 +195,5 @@ class CopyBlockIntoTest extends TestCase
             ->toMediaCollection('content_builder');
 
         return [$host, $picture, $media];
-    }
-
-    private function assertMediaFilesExist(Media $media): void
-    {
-        $this->assertEqualsCanonicalizing(self::CONVERSIONS, $media->getMediaConversionNames());
-        foreach (['', ...self::CONVERSIONS] as $conversion) {
-            Storage::disk('public')->assertExists(ltrim($media->getPathRelativeToRoot($conversion), '/'));
-        }
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function mediaRows(): array
-    {
-        return BlockMedia::query()->orderBy('id')->get()
-            ->map(fn (BlockMedia $media): array => $media->getRawOriginal())
-            ->all();
-    }
-
-    /** @return array<string, string> */
-    private function fileHashes(): array
-    {
-        $disk = Storage::disk('public');
-        $hashes = [];
-        foreach ($disk->allFiles() as $path) {
-            $hashes[$path] = hash('sha256', $disk->get($path));
-        }
-        ksort($hashes);
-
-        return $hashes;
     }
 }

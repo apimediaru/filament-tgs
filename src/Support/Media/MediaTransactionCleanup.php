@@ -11,21 +11,33 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Throwable;
 
 /** @internal */
-final class MediaRollbackCleanup
+final class MediaTransactionCleanup
 {
     public static function register(Connection $connection, Media $media): void
     {
         $connection->afterRollBack(static function () use ($media): void {
-            if ($media->getKey() === null) {
-                return;
-            }
-
-            try {
-                self::removeFiles($media);
-            } catch (Throwable $exception) {
-                report($exception);
-            }
+            self::removeFilesSafely($media);
         });
+    }
+
+    public static function deleteFilesAfterCommit(Connection $connection, Media $media): void
+    {
+        $connection->afterCommit(static function () use ($media): void {
+            self::removeFilesSafely($media);
+        });
+    }
+
+    private static function removeFilesSafely(Media $media): void
+    {
+        if ($media->getKey() === null) {
+            return;
+        }
+
+        try {
+            self::removeFiles($media);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     private static function removeFiles(Media $media): void
