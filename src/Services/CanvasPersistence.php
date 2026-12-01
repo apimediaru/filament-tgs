@@ -12,7 +12,6 @@ use ApiMedia\Tgs\Models\BlockDeletion;
 use ApiMedia\Tgs\Models\BlockPlacement;
 use ApiMedia\Tgs\Models\Canvas;
 use ApiMedia\Tgs\Support\HostDescriptor;
-use ApiMedia\Tgs\Support\Media\MediaRollbackCleanup;
 use ApiMedia\Tgs\Support\TgsBlock;
 use ApiMedia\Tgs\Support\TgsModels;
 use ExileOfAranei\ListOrdering\Support\GroupKey;
@@ -846,7 +845,6 @@ class CanvasPersistence
         if ($sourceMedia->isNotEmpty()) {
             foreach ($sourceMedia as $media) {
                 $copied = $media->copy($clone, 'content_builder');
-                MediaRollbackCleanup::register($clone->getConnection(), $copied);
                 if ($newMediaUuid !== null) {
                     $copied->setCustomProperty('uuid', $newMediaUuid);
                     $copied->save();
