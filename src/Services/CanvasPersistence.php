@@ -1665,15 +1665,7 @@ class CanvasPersistence
     public function editBlockData(HostDescriptor $host, string $blockId, array $data): void
     {
         $block = TgsModels::block()::find($blockId);
-        if ($block === null) {
-            return;
-        }
-
-        $ownedByHost = ($block->owner_container_type === $host->containerType
-                && $block->owner_container_id === $host->containerId)
-            || $block->owner_container_type === 'orphan';
-
-        if (! $ownedByHost) {
+        if ($block === null || ! $block->belongsToHostOrIsOrphan($host)) {
             return;
         }
 
