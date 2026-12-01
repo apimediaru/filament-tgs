@@ -178,6 +178,51 @@ class TgsCanvasDeleteActionTest extends TestCase
         $this->assertTrue(BlockDeletion::query()->where('block_id', $container->id)->exists());
     }
 
+    #[Test]
+    public function deleting_a_container_orphans_a_child_used_only_by_an_external_host(): void
+    {
+        $owner = TgsDemo::factory()->create();
+        $ownerHost = HostDescriptor::forModelSlot($owner, 'content');
+        $consumer = TgsDemo::factory()->create();
+        $consumerHost = HostDescriptor::forModelSlot($consumer, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $container = $persistence->addBlock(
+            $ownerHost, $ownerHost->containerType, $ownerHost->containerId, $ownerHost->slot, 'column', [],
+        );
+        $child = $persistence->addBlock(
+            $ownerHost, 'block', $container->id, 'content', 'content', ['content' => 'External child'],
+        );
+        $consumerPlacement = $persistence->insertReference(
+            $consumerHost,
+            $consumerHost->containerType,
+            $consumerHost->containerId,
+            $consumerHost->slot,
+            $child->id,
+        );
+        $containerPlacementId = app(CanvasTreeReader::class)->read($ownerHost)[0]['placementId'];
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $owner->canvas('content')->id])
+            ->callAction('deleteBlockAction', arguments: [
+                'block' => $container->id,
+                'placementId' => $containerPlacementId,
+                'parent' => null,
+                'slot' => null,
+            ])
+            ->assertSuccessful();
+
+        $consumerTree = app(CanvasTreeReader::class)->read($consumerHost);
+        $reloaded = $child->fresh();
+
+        $this->assertSame([$child->id], array_column($consumerTree, 'id'));
+        $this->assertSame([$consumerPlacement->id], array_column($consumerTree, 'placementId'));
+        $this->assertSame(['content' => 'External child'], $reloaded->data);
+        $this->assertNull($reloaded->deleted_at);
+        $this->assertSame('orphan', $reloaded->owner_container_type);
+        $this->assertSame('unknown', $reloaded->owner_container_id);
+        $this->assertFalse(BlockDeletion::query()->where('block_id', $child->id)->exists());
+        $this->assertTrue(BlockDeletion::query()->where('block_id', $container->id)->exists());
+    }
+
     /** @return array{TgsDemo, HostDescriptor, Block, Block, BlockPlacement} */
     private function reusedBlockWithNeighbor(): array
     {

@@ -650,15 +650,98 @@ class CanvasPersistence
         return array_values($roots);
     }
 
-    private function hasLiveUsageInHost(string $blockId, HostDescriptor $host): bool
-    {
-        foreach ($this->resolveUsagePlaces($blockId, liveOnly: true) as $root) {
-            if ($root->containerType === $host->containerType && $root->containerId === $host->containerId) {
-                return true;
+    /**
+     * Одним пакетным обходом вверх находит стартовые блоки, у которых есть живой путь
+     * до `$host`. Исключённые block-контейнеры считаются уже исчезающими ветками: их
+     * внутренние edges могут сохраняться для восстановления корзины, но не подтверждают
+     * владение живым хостом.
+     *
+     * @param  list<string>  $blockIds
+     * @param  list<string>  $excludedBlockContainerIds
+     * @return array<string, true>
+     */
+    private function blockIdsWithLiveUsageInHost(
+        array $blockIds,
+        HostDescriptor $host,
+        array $excludedBlockContainerIds = [],
+    ): array {
+        $startingIds = array_values(array_unique($blockIds));
+        if ($startingIds === []) {
+            return [];
+        }
+
+        $excludedContainers = array_fill_keys($excludedBlockContainerIds, true);
+        $childrenByParent = [];
+        $directlyUsedByHost = [];
+        $visited = [];
+        $queue = $startingIds;
+
+        while ($queue !== []) {
+            $frontier = array_values(array_diff(array_unique($queue), array_keys($visited)));
+            $queue = [];
+            if ($frontier === []) {
+                continue;
+            }
+
+            $liveIds = TgsModels::block()::query()
+                ->alive()
+                ->whereIn('id', $frontier)
+                ->pluck('id')
+                ->all();
+
+            foreach ($frontier as $id) {
+                $visited[$id] = true;
+            }
+
+            if ($liveIds === []) {
+                continue;
+            }
+
+            $placements = TgsModels::placement()::query()
+                ->whereIn('block_id', $liveIds)
+                ->get(['block_id', 'container_type', 'container_id']);
+
+            foreach ($placements as $placement) {
+                $childId = (string) $placement->block_id;
+
+                if ($placement->container_type === 'block') {
+                    $parentId = (string) $placement->container_id;
+                    if (isset($excludedContainers[$parentId])) {
+                        continue;
+                    }
+
+                    $childrenByParent[$parentId][$childId] = true;
+                    if (! isset($visited[$parentId])) {
+                        $queue[] = $parentId;
+                    }
+
+                    continue;
+                }
+
+                if ($placement->container_type === $host->containerType
+                    && $placement->container_id === $host->containerId) {
+                    $directlyUsedByHost[$childId] = true;
+                }
             }
         }
 
-        return false;
+        $usedByHost = $directlyUsedByHost;
+        $queue = array_keys($directlyUsedByHost);
+
+        while ($queue !== []) {
+            $parentId = array_shift($queue);
+
+            foreach (array_keys($childrenByParent[$parentId] ?? []) as $childId) {
+                if (isset($usedByHost[$childId])) {
+                    continue;
+                }
+
+                $usedByHost[$childId] = true;
+                $queue[] = $childId;
+            }
+        }
+
+        return array_intersect_key($usedByHost, array_fill_keys($startingIds, true));
     }
 
     /**
@@ -1833,7 +1916,7 @@ class CanvasPersistence
         }
 
         if (TgsModels::placement()::query()->where('block_id', $blockId)->exists()) {
-            $stillUsedByOwner = $this->hasLiveUsageInHost($blockId, $host);
+            $stillUsedByOwner = isset($this->blockIdsWithLiveUsageInHost([$blockId], $host)[$blockId]);
 
             // Пережил своего владельца только во внешнем хосте — переоткрепляем на
             // orphan-sentinel вместо того чтобы owner_container_* продолжал указывать на
@@ -1850,6 +1933,7 @@ class CanvasPersistence
 
         $queue = [$blockId];
         $toDelete = [];
+        $survivingChildren = [];
         while ($queue !== []) {
             $current = array_shift($queue);
             $toDelete[$current] = true;
@@ -1898,20 +1982,30 @@ class CanvasPersistence
                     ->exists();
 
                 if ($stillUsedElsewhere) {
-                    // Тот же случай, что и в начале метода, на уровень глубже: ребёнок
-                    // пережил удаляемое поддерево (используется где-то ещё отдельно от
-                    // родителя) — переоткрепляем, а не оставляем висеть на исчезающем
-                    // владельце.
-                    if (! $this->hasLiveUsageInHost($childId, $host)) {
-                        TgsModels::block()::query()->where('id', $childId)->where('owner_container_type', '!=', 'orphan')
-                            ->update(TgsModels::block()::unclaimedOwner());
-                    }
+                    $survivingChildren[$childId] = true;
 
                     continue;
                 }
 
                 $queue[] = $childId;
             }
+        }
+
+        // Все пережившие каскад дети проверяются одним общим DAG-обходом. В мягком
+        // режиме внутренние edges удаляемого поддерева остаются для восстановления,
+        // поэтому ни один контейнер из `$toDelete` не считается живым путём к владельцу.
+        $childrenUsedByOwner = $this->blockIdsWithLiveUsageInHost(
+            array_keys($survivingChildren),
+            $host,
+            excludedBlockContainerIds: array_keys($toDelete),
+        );
+        $orphanedChildIds = array_diff(array_keys($survivingChildren), array_keys($childrenUsedByOwner));
+
+        if ($orphanedChildIds !== []) {
+            TgsModels::block()::query()
+                ->whereIn('id', $orphanedChildIds)
+                ->where('owner_container_type', '!=', 'orphan')
+                ->update(TgsModels::block()::unclaimedOwner());
         }
 
         if ($transactionId === null) {
