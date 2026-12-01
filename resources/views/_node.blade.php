@@ -44,6 +44,7 @@
     wire:key="node-{{ $path }}-{{ $node['id'] }}"
     @unless ($readonly)
         x-sortable-item="{{ $node['id'] }}"
+        data-placement-id="{{ $node['placementId'] }}"
     @endunless
     x-data="{ collapsed: false }"
     x-on:tgs-collapse-all.window="collapsed = $event.detail.collapsed"

@@ -1103,7 +1103,7 @@ class CanvasPersistence
 
     /**
      * New primitive (Этап 2, слайс D): moves an EXISTING placement of `$blockId` (identified by
-     * its current `(fromContainerType, fromContainerId, fromSlot)`, the same disambiguation
+     * its current `(fromContainerType, fromContainerId, fromSlot, placementId)`, the same disambiguation
      * `duplicateBlock()`/`detachBlock()`/`extractToLibrary()` already use — a block can occupy
      * several placements at once, so `$blockId` alone never uniquely identifies the row to move)
      * to `(toContainerType, toContainerId, toSlot)`, optionally anchored next to `$afterBlockId`/
@@ -1149,16 +1149,19 @@ class CanvasPersistence
         string $toSlot,
         ?string $afterBlockId = null,
         ?string $beforeBlockId = null,
+        ?int $placementId = null,
     ): bool {
         return DB::transaction(function () use (
             $fromHost, $toHost, $fromContainerType, $fromContainerId, $fromSlot,
-            $blockId, $toContainerType, $toContainerId, $toSlot, $afterBlockId, $beforeBlockId,
+            $blockId, $toContainerType, $toContainerId, $toSlot, $afterBlockId, $beforeBlockId, $placementId,
         ): bool {
             $placement = TgsModels::placement()::query()
                 ->where('container_type', $fromContainerType)
                 ->where('container_id', $fromContainerId)
                 ->where('slot', $fromSlot)
                 ->where('block_id', $blockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
             if ($placement === null) {

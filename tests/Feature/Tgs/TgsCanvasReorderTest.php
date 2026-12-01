@@ -5,6 +5,7 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
 use ApiMedia\Tgs\Models\BlockPlacement;
+use ApiMedia\Tgs\Services\CanvasPersistence;
 use ApiMedia\Tgs\Tests\TgsUiTestCase as TestCase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -160,5 +161,99 @@ class TgsCanvasReorderTest extends TestCase
             ->pluck('block_id')
             ->all();
         $this->assertSame([$b, $a, $a], $order);
+    }
+
+    #[Test]
+    public function the_canvas_exposes_placement_identity_for_cross_slot_moves(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = $demo->canvas('content')->hostDescriptor();
+        $persistence = app(CanvasPersistence::class);
+        $shared = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
+        );
+        $secondPlacement = $persistence->insertReference(
+            $host, $host->containerType, $host->containerId, $host->slot, $shared->id,
+        );
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->assertSeeHtml('data-placement-id="'.$secondPlacement->id.'"');
+    }
+
+    #[Test]
+    public function moving_the_second_reused_placement_preserves_the_first_and_inserts_the_selected_row_at_the_requested_position(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = $demo->canvas('content')->hostDescriptor();
+        $persistence = app(CanvasPersistence::class);
+        $parent = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'double_column', [],
+        );
+        $shared = $persistence->addBlock(
+            $host, 'block', $parent->id, 'left', 'content', ['content' => 'Shared'],
+        );
+        $neighbor = $persistence->addBlock(
+            $host, 'block', $parent->id, 'left', 'content', ['content' => 'Neighbor'],
+        );
+        $secondSharedPlacement = $persistence->insertReference(
+            $host, 'block', $parent->id, 'left', $shared->id,
+        );
+        $leftAnchor = $persistence->addBlock(
+            $host, 'block', $parent->id, 'right', 'content', ['content' => 'Left anchor'],
+        );
+        $rightAnchor = $persistence->addBlock(
+            $host, 'block', $parent->id, 'right', 'content', ['content' => 'Right anchor'],
+        );
+        $sourceBefore = BlockPlacement::query()
+            ->where('container_type', 'block')
+            ->where('container_id', $parent->id)
+            ->where('slot', 'left')
+            ->orderBy('rank')
+            ->get();
+        $firstSharedPlacementId = $sourceBefore[0]->id;
+        $neighborPlacementId = $sourceBefore[1]->id;
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->call(
+                'moveBlockAcrossSlots',
+                $shared->id,
+                'block',
+                $parent->id,
+                'left',
+                'block',
+                $parent->id,
+                'right',
+                $leftAnchor->id,
+                $rightAnchor->id,
+                $secondSharedPlacement->id,
+            )
+            ->assertSuccessful();
+
+        $sourceAfter = BlockPlacement::query()
+            ->where('container_type', 'block')
+            ->where('container_id', $parent->id)
+            ->where('slot', 'left')
+            ->orderBy('rank')
+            ->get();
+        $targetAfter = BlockPlacement::query()
+            ->where('container_type', 'block')
+            ->where('container_id', $parent->id)
+            ->where('slot', 'right')
+            ->orderBy('rank')
+            ->get();
+
+        $this->assertSame([$firstSharedPlacementId, $neighborPlacementId], $sourceAfter->pluck('id')->all());
+        $this->assertSame([$shared->id, $neighbor->id], $sourceAfter->pluck('block_id')->all());
+        $this->assertSame(
+            [$leftAnchor->id, $shared->id, $rightAnchor->id],
+            $targetAfter->pluck('block_id')->all(),
+        );
+        $this->assertSame(
+            [$targetAfter[0]->id, $secondSharedPlacement->id, $targetAfter[2]->id],
+            $targetAfter->pluck('id')->all(),
+        );
+        $this->assertSame(2, BlockPlacement::query()->where('block_id', $shared->id)->count());
+        $this->assertSame($host->containerType, $shared->fresh()->owner_container_type);
+        $this->assertSame($host->containerId, $shared->fresh()->owner_container_id);
     }
 }
