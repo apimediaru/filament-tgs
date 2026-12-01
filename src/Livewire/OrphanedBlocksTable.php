@@ -156,8 +156,8 @@ class OrphanedBlocksTable extends Component implements HasActions, HasSchemas
                 return __('tgs::filament.tgs.canvas.block_modal.edit', ['block' => $label]);
             })
             ->action(function (array $data, array $arguments, Schema $schema): void {
-                $block = $schema->getComponents() === [] ? $this->lockEditableBlock($schema, $arguments) : $schema->getRecord();
-                if (! $block instanceof Block) {
+                $block = app(BlockEditData::class)->blockForSubmission($schema, fn () => $this->lockEditableBlock($schema, $arguments));
+                if ($block === null) {
                     return;
                 }
 

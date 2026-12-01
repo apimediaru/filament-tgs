@@ -1856,9 +1856,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             // submit action untouched.
             ->modalSubmitAction(fn (): ?bool => $this->readonly ? false : null)
             ->action(function (array $data, array $arguments, Schema $schema): void {
-                // Filament skips beforeFormValidated when an edit form has no fields.
-                $block = $schema->getComponents() === [] ? $this->lockEditableBlock($schema, $arguments) : $schema->getRecord();
-                if (! $block instanceof Block) {
+                $block = app(BlockEditData::class)->blockForSubmission($schema, fn () => $this->lockEditableBlock($schema, $arguments));
+                if ($block === null) {
                     return;
                 }
 

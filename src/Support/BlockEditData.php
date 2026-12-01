@@ -3,6 +3,7 @@
 namespace ApiMedia\Tgs\Support;
 
 use ApiMedia\Tgs\Models\Block;
+use Closure;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Schema;
@@ -12,6 +13,19 @@ use Illuminate\Validation\ValidationException;
 /** Apply a form edit, not a tree replacement or history restore. */
 final class BlockEditData
 {
+    /** @param Closure(): ?Block $lockForEmptyForm */
+    public function blockForSubmission(Schema $schema, Closure $lockForEmptyForm): ?Block
+    {
+        // Filament skips beforeFormValidated when the form has no fields.
+        if ($schema->getComponents() === []) {
+            return $lockForEmptyForm();
+        }
+
+        $record = $schema->getRecord();
+
+        return $record instanceof Block ? $record : null;
+    }
+
     /** Hold the form's media owner for the duration of the edit transaction. */
     public function lockFormBlock(Schema $schema, array $arguments): ?Block
     {
