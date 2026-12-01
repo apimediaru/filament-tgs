@@ -447,6 +447,7 @@
                                 x-on:click="open = false"
                                 wire:click="mountAction('detachBlockAction', {{ \Illuminate\Support\Js::from([
                                     'block' => $node['id'],
+                                    'placementId' => $node['placementId'],
                                     'containerType' => $detachContainer['containerType'],
                                     'containerId' => $detachContainer['containerId'],
                                     'slot' => $detachContainer['slot'],

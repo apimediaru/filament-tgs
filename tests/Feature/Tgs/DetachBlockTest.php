@@ -63,6 +63,41 @@ class DetachBlockTest extends TestCase
         $this->assertNull($clone);
     }
 
+    #[Test]
+    public function detaching_does_not_fall_back_when_the_placement_id_does_not_match_the_reference(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $foreign = $this->referencedForeign($demo, $host);
+        $neighbor = app(CanvasPersistence::class)->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'neighbor'],
+        );
+        $neighborPlacementId = BlockPlacement::query()->where('block_id', $neighbor->id)->firstOrFail()->id;
+        $blockCount = Block::query()->count();
+
+        $clone = app(CanvasPersistence::class)->detachBlock(
+            $host,
+            $host->containerType,
+            $host->containerId,
+            $host->slot,
+            $foreign->id,
+            placementId: $neighborPlacementId,
+        );
+
+        $this->assertNull($clone);
+        $this->assertSame($blockCount, Block::query()->count());
+        $this->assertSame(
+            [$foreign->id, $neighbor->id],
+            BlockPlacement::query()
+                ->where('container_type', $host->containerType)
+                ->where('container_id', $host->containerId)
+                ->where('slot', $host->slot)
+                ->orderBy('rank')
+                ->pluck('block_id')
+                ->all(),
+        );
+    }
+
     /**
      * Полноценный сценарий вложенных ссылок: сам детачируемый блок — чужой для хоста
      * (принадлежит otherDemo), а внутри него — вложенная ссылка на ещё один чужой блок
