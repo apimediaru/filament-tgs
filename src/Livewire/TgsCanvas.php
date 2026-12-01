@@ -674,7 +674,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      * Дублирует корневой блок: глубокая копия поддерева (+ медиа) через
      * CanvasPersistence::duplicateBlock, вставляется сразу после исходника.
      */
-    public function duplicateRootBlock(string $blockId): void
+    public function duplicateRootBlock(string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -684,12 +684,12 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
         $host = $this->host();
         app(CanvasPersistence::class)->duplicateBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, $blockId,
+            $host, $host->containerType, $host->containerId, $host->slot, $blockId, $placementId,
         );
         $this->markSaved();
     }
 
-    public function duplicateChildBlock(string $parentBlockId, string $slot, string $blockId): void
+    public function duplicateChildBlock(string $parentBlockId, string $slot, string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -698,7 +698,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             return;
         }
 
-        app(CanvasPersistence::class)->duplicateBlock($this->host(), 'block', $parentBlockId, $slot, $blockId);
+        app(CanvasPersistence::class)->duplicateBlock($this->host(), 'block', $parentBlockId, $slot, $blockId, $placementId);
         $this->markSaved();
     }
 
