@@ -1758,14 +1758,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             ->databaseTransaction()
             ->beforeFormValidated(function (Action $action, array $arguments): void {
                 $schema = $this->getMountedActionSchema();
-                $block = $this->lockEditableBlock($schema, $arguments);
-                if ($block === null) {
-                    $action->cancel();
-                }
-
-                // The same admission covers the upload and block data in this transaction.
-                $schema->model($block);
-                app(BlockEditData::class)->prepareValidation($schema);
+                app(BlockEditData::class)->prepareBlockForValidation($action, $schema, $this->lockEditableBlock($schema, $arguments));
             })
             ->afterFormFilled(function (): void {
                 $this->blockEditItems = app(BlockEditData::class)->captureItems(

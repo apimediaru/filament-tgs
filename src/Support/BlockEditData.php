@@ -4,6 +4,7 @@ namespace ApiMedia\Tgs\Support;
 
 use ApiMedia\Tgs\Models\Block;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Schema;
@@ -13,6 +14,16 @@ use Illuminate\Validation\ValidationException;
 /** Apply a form edit, not a tree replacement or history restore. */
 final class BlockEditData
 {
+    public function prepareBlockForValidation(Action $action, Schema $schema, ?Block $block): void
+    {
+        if ($block === null) {
+            $action->cancel();
+        }
+
+        $schema->model($block);
+        $this->prepareValidation($schema);
+    }
+
     /** @param Closure(): ?Block $lockForEmptyForm */
     public function blockForSubmission(Schema $schema, Closure $lockForEmptyForm): ?Block
     {
