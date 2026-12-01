@@ -365,9 +365,9 @@ class CacheInvalidationTest extends TestCase
         $newsBuilds = "test:news-builds:{$news->getKey()}";
         Cache::put($articleBuilds, 0);
         Cache::put($newsBuilds, 0);
-        $cachedResponse = static function (CacheInvalidationHost $host, string $builds): array {
-            return Cache::remember($host->cacheKeysToInvalidate()[0], now()->addHour(), static function () use ($host, $builds): array {
-                Cache::increment($builds);
+        $cachedResponse = static function (CacheInvalidationHost $host, string $buildCounterKey): array {
+            return Cache::remember($host->cacheKeysToInvalidate()[0], now()->addHour(), static function () use ($host, $buildCounterKey): array {
+                Cache::increment($buildCounterKey);
 
                 return ['content' => $host->fresh()->getContent('content')];
             });
