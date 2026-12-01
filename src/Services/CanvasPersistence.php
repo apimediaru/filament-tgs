@@ -650,6 +650,17 @@ class CanvasPersistence
         return array_values($roots);
     }
 
+    private function hasLiveUsageInHost(string $blockId, HostDescriptor $host): bool
+    {
+        foreach ($this->resolveUsagePlaces($blockId, liveOnly: true) as $root) {
+            if ($root->containerType === $host->containerType && $root->containerId === $host->containerId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * Живые `BlockPlacement`-строки на любой блок из `$blockIds`, которые НЕ являются
      * собственными внутренними рёбрами этого же набора (`container_type = 'block' AND
@@ -1822,9 +1833,7 @@ class CanvasPersistence
         }
 
         if (TgsModels::placement()::query()->where('block_id', $blockId)->exists()) {
-            $stillUsedByOwner = collect($this->resolveUsagePlaces($blockId, liveOnly: true))
-                ->contains(fn (HostDescriptor $root): bool => $root->containerType === $block->owner_container_type
-                    && $root->containerId === $block->owner_container_id);
+            $stillUsedByOwner = $this->hasLiveUsageInHost($blockId, $host);
 
             // Пережил своего владельца только во внешнем хосте — переоткрепляем на
             // orphan-sentinel вместо того чтобы owner_container_* продолжал указывать на
@@ -1893,8 +1902,10 @@ class CanvasPersistence
                     // пережил удаляемое поддерево (используется где-то ещё отдельно от
                     // родителя) — переоткрепляем, а не оставляем висеть на исчезающем
                     // владельце.
-                    TgsModels::block()::query()->where('id', $childId)->where('owner_container_type', '!=', 'orphan')
-                        ->update(TgsModels::block()::unclaimedOwner());
+                    if (! $this->hasLiveUsageInHost($childId, $host)) {
+                        TgsModels::block()::query()->where('id', $childId)->where('owner_container_type', '!=', 'orphan')
+                            ->update(TgsModels::block()::unclaimedOwner());
+                    }
 
                     continue;
                 }
