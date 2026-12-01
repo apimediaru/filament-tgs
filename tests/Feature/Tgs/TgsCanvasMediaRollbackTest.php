@@ -5,6 +5,7 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
 use ApiMedia\Tgs\Models\BlockMedia;
+use ApiMedia\Tgs\Tests\Support\Tgs\AssertsBlockMediaState;
 use ApiMedia\Tgs\Tests\TestCase;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\UploadedFile;
@@ -18,14 +19,10 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Workbench\App\Models\TgsDemo;
 use Workbench\App\Models\User;
 
-use function hash;
-use function ksort;
-
 class TgsCanvasMediaRollbackTest extends TestCase
 {
+    use AssertsBlockMediaState;
     use DatabaseMigrations;
-
-    private const CONVERSIONS = ['tiny', 'thumb', 'medium', 'large'];
 
     protected function setUp(): void
     {
@@ -249,40 +246,11 @@ class TgsCanvasMediaRollbackTest extends TestCase
         ];
     }
 
-    private function assertMediaFilesExist(Media $media): void
-    {
-        $this->assertEqualsCanonicalizing(self::CONVERSIONS, $media->getMediaConversionNames());
-        foreach (['', ...self::CONVERSIONS] as $conversion) {
-            Storage::disk('public')->assertExists(ltrim($media->getPathRelativeToRoot($conversion), '/'));
-        }
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function mediaRows(): array
-    {
-        return BlockMedia::query()->orderBy('id')->get()
-            ->map(fn (BlockMedia $media): array => $media->getRawOriginal())
-            ->all();
-    }
-
-    /** @return array<string, string> */
-    private function fileHashes(): array
-    {
-        $disk = Storage::disk('public');
-        $hashes = [];
-        foreach ($disk->allFiles() as $path) {
-            $hashes[$path] = hash('sha256', $disk->get($path));
-        }
-        ksort($hashes);
-
-        return $hashes;
-    }
-
     /** @return array<string, string> */
     private function mediaUrls(Media $media): array
     {
         $urls = [];
-        foreach (['', ...self::CONVERSIONS] as $conversion) {
+        foreach (['', ...self::MEDIA_CONVERSIONS] as $conversion) {
             $urls[$conversion] = $media->getUrl($conversion);
         }
 
