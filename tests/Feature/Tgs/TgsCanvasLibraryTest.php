@@ -12,13 +12,23 @@ use ApiMedia\Tgs\Support\HostDescriptor;
 use ApiMedia\Tgs\Tests\TgsUiTestCase as TestCase;
 use ExileOfAranei\ListOrdering\Support\GroupKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Lang;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Workbench\App\Models\TgsDemo;
 
 class TgsCanvasLibraryTest extends TestCase
 {
     use RefreshDatabase;
+
+    public static function insertModes(): array
+    {
+        return [
+            'reference' => [false],
+            'copy' => [true],
+        ];
+    }
 
     /**
      * Task 2 (tgs-canvas as entities): the library canvas now roots on the BLOCK_LIBRARY
@@ -61,11 +71,15 @@ class TgsCanvasLibraryTest extends TestCase
         $this->libraryBlock();
         $demo = TgsDemo::factory()->create();
 
-        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
             ->call('openPicker')
-            ->call('insertFromLibrary', 'LIB-X', false);
+            ->call('insertFromLibrary', 'LIB-X', false)
+            ->assertActionNotMounted()
+            ->assertNotNotified(__('tgs::filament.tgs.canvas.token.errors.not_found'))
+            ->assertNotNotified(__('tgs::filament.tgs.canvas.notifications.insert_failed'));
 
         // Ссылка: тот же block_id размещён у страницы, оригинал владеет library-хостом, не склонирован.
+        $this->assertNotNull($component->get('savedAt'));
         $this->assertTrue(BlockPlacement::query()->where('container_type', $demo->canvasDescriptor('content')->containerType)->where('slot', 'content')->where('container_id', (string) $demo->id)->where('block_id', 'LIB-X')->exists());
         $this->assertSame($this->libraryHost()->containerType, Block::find('LIB-X')->owner_container_type);
     }
@@ -76,13 +90,85 @@ class TgsCanvasLibraryTest extends TestCase
         $this->libraryBlock();
         $demo = TgsDemo::factory()->create();
 
-        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
             ->call('openPicker')
-            ->call('insertFromLibrary', 'LIB-X', true);
+            ->call('insertFromLibrary', 'LIB-X', true)
+            ->assertActionNotMounted()
+            ->assertNotNotified(__('tgs::filament.tgs.canvas.token.errors.not_found'))
+            ->assertNotNotified(__('tgs::filament.tgs.canvas.notifications.insert_failed'));
 
         $placed = BlockPlacement::query()->where('container_type', $demo->canvasDescriptor('content')->containerType)->where('slot', 'content')->where('container_id', (string) $demo->id)->value('block_id');
+        $this->assertNotNull($component->get('savedAt'));
         $this->assertNotSame('LIB-X', $placed); // копия
         $this->assertNotSame($this->libraryHost()->containerType, Block::find($placed)->owner_container_type); // владеет страница, не библиотека
+    }
+
+    #[Test]
+    #[DataProvider('insertModes')]
+    public function inserting_a_stale_library_choice_reports_that_the_block_is_unavailable_and_keeps_the_picker_open(bool $asCopy): void
+    {
+        $source = $this->libraryBlock();
+        $demo = TgsDemo::factory()->create();
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->call('openPicker')
+            ->set('pickerTab', 'library');
+
+        app(CanvasPersistence::class)->forceDeleteEverywhere($source->id);
+        $blocksBefore = Block::query()->count();
+        $placementsBefore = BlockPlacement::query()->count();
+
+        $component
+            ->call('insertFromLibrary', $source->id, $asCopy)
+            ->assertNotified(__('tgs::filament.tgs.canvas.token.errors.not_found'))
+            ->assertActionMounted('insertBlockAction')
+            ->assertSet('pickerTab', 'library')
+            ->assertSet('savedAt', null);
+
+        $this->assertSame($blocksBefore, Block::query()->count());
+        $this->assertSame($placementsBefore, BlockPlacement::query()->count());
+    }
+
+    #[Test]
+    #[DataProvider('insertModes')]
+    public function a_late_insert_refusal_reports_a_generic_failure_and_keeps_the_picker_open(bool $asCopy): void
+    {
+        $source = $this->libraryBlock();
+        $demo = TgsDemo::factory()->create();
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->call('openPicker')
+            ->set('pickerTab', 'library');
+
+        $sourceDisappeared = false;
+        Block::retrieved(function (Block $block) use (&$sourceDisappeared, $source): void {
+            if ($sourceDisappeared || $block->id !== $source->id) {
+                return;
+            }
+
+            $sourceDisappeared = true;
+            Block::query()->whereKey($block->id)->update(['deleted_at' => now()]);
+        });
+        $blocksBefore = Block::query()->count();
+        $placementsBefore = BlockPlacement::query()->count();
+
+        $component
+            ->call('insertFromLibrary', $source->id, $asCopy)
+            ->assertNotified(__('tgs::filament.tgs.canvas.notifications.insert_failed'))
+            ->assertActionMounted('insertBlockAction')
+            ->assertSet('pickerTab', 'library')
+            ->assertSet('savedAt', null);
+
+        $this->assertTrue($sourceDisappeared);
+        $this->assertSame($blocksBefore, Block::query()->count());
+        $this->assertSame($placementsBefore, BlockPlacement::query()->count());
+    }
+
+    #[Test]
+    public function the_generic_insert_failure_is_translated(): void
+    {
+        $key = 'tgs::filament.tgs.canvas.notifications.insert_failed';
+
+        $this->assertSame('Не удалось вставить блок в выбранное место.', Lang::get($key, locale: 'ru'));
+        $this->assertSame('Could not insert the block at this location.', Lang::get($key, locale: 'en'));
     }
 
     #[Test]
@@ -214,7 +300,9 @@ class TgsCanvasLibraryTest extends TestCase
 
         Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
             ->call('openPicker', $accordion->id, 'items')
-            ->call('insertFromLibrary', 'LIB-CONTENT', true);
+            ->call('insertFromLibrary', 'LIB-CONTENT', true)
+            ->assertNotified(__('tgs::filament.tgs.canvas.token.errors.type_not_allowed'))
+            ->assertActionMounted('insertBlockAction');
 
         $this->assertFalse(
             BlockPlacement::query()->where('container_type', 'block')->where('container_id', $accordion->id)->where('slot', 'items')->exists()

@@ -915,10 +915,19 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             return;
         }
 
-        $blockType = TgsModels::block()::alive()->find($blockId)?->type;
+        $block = TgsModels::block()::alive()->find($blockId);
+
+        if ($block === null) {
+            $this->notifyInsertFailure(__('tgs::filament.tgs.canvas.token.errors.not_found'));
+
+            return;
+        }
+
         $allowedTypes = array_column($this->getPickerBlocksProperty(), 'type');
 
-        if ($blockType === null || ! in_array($blockType, $allowedTypes, true)) {
+        if (! in_array($block->type, $allowedTypes, true)) {
+            $this->notifyInsertFailure(__('tgs::filament.tgs.canvas.token.errors.type_not_allowed'));
+
             return;
         }
 
@@ -932,6 +941,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             : $persistence->insertReference($host, $containerType, $containerId, $slot, $blockId, $this->pickerPosition);
 
         if ($inserted === null) {
+            $this->notifyInsertFailure(__('tgs::filament.tgs.canvas.notifications.insert_failed'));
+
             return;
         }
 
@@ -1286,11 +1297,9 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
                 $this->insertFromToken($data['token'], (bool) $data['asCopy']);
 
-                // insertFromToken() already called closePicker() (a single unmountAction()),
-                // popping this NESTED insertFromTokenAction off — but insertBlockAction (the
-                // picker drawer itself) is still open behind it. Pop it too, matching
-                // insertFromCollection()'s own double-unmount for the exact same nesting
-                // reason (see that method's docblock).
+                // On success insertFromToken() already popped this nested action, so this
+                // closes the picker too. On a late refusal it leaves the nested action mounted,
+                // so this returns the user to the still-open picker to choose another block.
                 $this->unmountAction();
                 $this->releaseStuckScrollLock();
             });
@@ -1919,6 +1928,14 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         Notification::make()
             ->title($title)
             ->success()
+            ->send();
+    }
+
+    private function notifyInsertFailure(string $title): void
+    {
+        Notification::make()
+            ->title($title)
+            ->warning()
             ->send();
     }
 
