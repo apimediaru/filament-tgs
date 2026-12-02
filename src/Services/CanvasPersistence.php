@@ -442,7 +442,8 @@ class CanvasPersistence
      *
      * Возвращает null, если исходник не найден, не размещён в указанном слоте, либо
      * корневой `sourceBlockId` — чужой (не принадлежит хосту и не orphan): дублировать
-     * можно только собственное/orphan-поддерево хоста, а не чужой блок целиком.
+     * можно только собственное/orphan-поддерево хоста, а не чужой блок целиком. Если
+     * передан placementId, он обязан указывать именно на этот блок в этом слоте.
      */
     public function duplicateBlock(
         HostDescriptor $host,
@@ -450,13 +451,16 @@ class CanvasPersistence
         string $containerId,
         string $slot,
         string $sourceBlockId,
+        ?int $placementId = null,
     ): ?Block {
-        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $sourceBlockId): ?Block {
+        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $sourceBlockId, $placementId): ?Block {
             $sourcePlacement = TgsModels::placement()::query()
                 ->where('container_type', $containerType)
                 ->where('container_id', $containerId)
                 ->where('slot', $slot)
                 ->where('block_id', $sourceBlockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
             if ($sourcePlacement === null) {
