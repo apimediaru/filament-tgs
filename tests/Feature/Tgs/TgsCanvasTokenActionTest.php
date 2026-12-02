@@ -40,7 +40,8 @@ class TgsCanvasTokenActionTest extends TestCase
             ->mountAction('insertFromTokenAction')
             ->setActionData(['token' => 'ACTION-TOKEN-OK', 'asCopy' => '0'])
             ->callMountedAction()
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertActionNotMounted();
 
         $this->assertTrue(BlockPlacement::query()
             ->where('container_type', $host->containerType)
@@ -48,11 +49,25 @@ class TgsCanvasTokenActionTest extends TestCase
             ->where('slot', $host->slot)
             ->where('block_id', 'ACTION-TOKEN-OK')
             ->exists());
+    }
 
-        // insertFromToken() (called from this action's own ->action() closure) unmounts once
-        // for itself; the action's own submit machinery pops the second (parent
-        // insertBlockAction) level — both should be gone.
-        $this->assertSame([], Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])->get('mountedActions'));
+    #[Test]
+    public function a_late_token_insert_refusal_returns_to_the_picker_without_unlocking_background_scroll(): void
+    {
+        $source = $this->orphanBlock('ACTION-REFUSED');
+        $demo = TgsDemo::factory()->create();
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->call('openPicker')
+            ->mountAction('insertFromTokenAction')
+            ->setActionData(['token' => $source->id, 'asCopy' => '1'])
+            ->assertActionMounted(['insertBlockAction', 'insertFromTokenAction']);
+        $this->partialMock(CanvasPersistence::class)->expects('copyBlockInto')->andReturnNull();
+
+        $component->callMountedAction()
+            ->assertHasNoErrors()
+            ->assertNotified(__('tgs::filament.tgs.canvas.notifications.insert_failed'))
+            ->assertActionMounted('insertBlockAction')
+            ->assertNoJs();
     }
 
     #[Test]

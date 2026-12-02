@@ -1292,14 +1292,19 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     ->inline(),
             ])
             ->modalSubmitActionLabel(__('tgs::filament.tgs.canvas.token.insert_button'))
-            ->action(function (array $data): void {
+            ->action(function (array $data, Action $action): void {
                 $this->guardWritable();
 
                 $this->insertFromToken($data['token'], (bool) $data['asCopy']);
 
-                // On success insertFromToken() already popped this nested action, so this
-                // closes the picker too. On a late refusal it leaves the nested action mounted,
-                // so this returns the user to the still-open picker to choose another block.
+                // On refusal only the token form should close. Keep the picker and its
+                // scroll lock so the editor can choose another block.
+                if ($this->isActionMounted($action)) {
+                    $this->unmountAction(canCancelParentActions: false);
+
+                    return;
+                }
+
                 $this->unmountAction();
                 $this->releaseStuckScrollLock();
             });
