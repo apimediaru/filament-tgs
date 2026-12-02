@@ -455,9 +455,7 @@ class CanvasPersistence
     ): ?Block {
         return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $sourceBlockId, $placementId): ?Block {
             $sourcePlacement = TgsModels::placement()::query()
-                ->where('container_type', $containerType)
-                ->where('container_id', $containerId)
-                ->where('slot', $slot)
+                ->ordered($this->group($containerType, $containerId, $slot))
                 ->where('block_id', $sourceBlockId)
                 ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
                 ->lockForUpdate()
@@ -560,9 +558,7 @@ class CanvasPersistence
     ): ?Block {
         return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $foreignBlockId, $detachNested, $placementId): ?Block {
             $placement = TgsModels::placement()::query()
-                ->where('container_type', $containerType)
-                ->where('container_id', $containerId)
-                ->where('slot', $slot)
+                ->ordered($this->group($containerType, $containerId, $slot))
                 ->where('block_id', $foreignBlockId)
                 ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
                 ->lockForUpdate()
@@ -1160,9 +1156,7 @@ class CanvasPersistence
             $blockId, $toContainerType, $toContainerId, $toSlot, $afterBlockId, $beforeBlockId, $placementId,
         ): bool {
             $placement = TgsModels::placement()::query()
-                ->where('container_type', $fromContainerType)
-                ->where('container_id', $fromContainerId)
-                ->where('slot', $fromSlot)
+                ->ordered($this->group($fromContainerType, $fromContainerId, $fromSlot))
                 ->where('block_id', $blockId)
                 ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
                 ->lockForUpdate()
