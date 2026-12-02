@@ -421,6 +421,175 @@ class CacheInvalidationTest extends TestCase
     }
 
     #[Test]
+    public function moving_shared_nested_text_invalidates_source_and_destination_responses_after_commit(): void
+    {
+        $this->actingAs(new User([
+            'name' => 'Editor',
+            'email' => 'move-cache-editor@example.test',
+            'password' => 'test-password',
+        ]));
+        app(TgsHostRegistry::class)->hosts([
+            CacheInvalidationArticleHost::class,
+            CacheInvalidationNewsHost::class,
+        ]);
+        $article = CacheInvalidationArticleHost::create(['name' => 'Article']);
+        $sourceNews = CacheInvalidationNewsHost::create(['name' => 'Source news']);
+        $destinationNews = CacheInvalidationNewsHost::create(['name' => 'Destination news']);
+        $articleHost = $article->canvasDescriptor('content');
+        $sourceNewsHost = $sourceNews->canvasDescriptor('content');
+        $destinationNewsHost = $destinationNews->canvasDescriptor('content');
+        $persistence = app(CanvasPersistence::class);
+        $sourceColumn = $persistence->addBlock(
+            $articleHost,
+            $articleHost->containerType,
+            $articleHost->containerId,
+            $articleHost->slot,
+            'double_column',
+            [],
+        );
+        $destinationColumn = $persistence->addBlock(
+            $articleHost,
+            $articleHost->containerType,
+            $articleHost->containerId,
+            $articleHost->slot,
+            'double_column',
+            [],
+        );
+        $text = $persistence->addBlock(
+            $articleHost,
+            'block',
+            $sourceColumn->id,
+            'left',
+            'content',
+            ['content' => 'Moved cache sentinel'],
+        );
+        $placementId = BlockPlacement::query()
+            ->where('container_type', 'block')
+            ->where('container_id', $sourceColumn->id)
+            ->where('slot', 'left')
+            ->where('block_id', $text->id)
+            ->value('id');
+        $persistence->insertReference(
+            $sourceNewsHost,
+            $sourceNewsHost->containerType,
+            $sourceNewsHost->containerId,
+            $sourceNewsHost->slot,
+            $sourceColumn->id,
+        );
+        $persistence->insertReference(
+            $destinationNewsHost,
+            $destinationNewsHost->containerType,
+            $destinationNewsHost->containerId,
+            $destinationNewsHost->slot,
+            $destinationColumn->id,
+        );
+
+        $buildKeys = [
+            (string) $article->getKey() => "test:move-article-builds:{$article->getKey()}",
+            (string) $sourceNews->getKey() => "test:move-source-news-builds:{$sourceNews->getKey()}",
+            (string) $destinationNews->getKey() => "test:move-destination-news-builds:{$destinationNews->getKey()}",
+        ];
+        foreach ($buildKeys as $buildKey) {
+            Cache::put($buildKey, 0);
+        }
+        $cachedResponse = static function (CacheInvalidationHost $host) use ($buildKeys): array {
+            return Cache::remember($host->cacheKeysToInvalidate()[0], now()->addHour(), static function () use ($buildKeys, $host): array {
+                Cache::increment($buildKeys[(string) $host->getKey()]);
+
+                return ['content' => $host->fresh()->getContent('content')];
+            });
+        };
+        Route::get('/api/articles/{article}', static fn (string $article): array => $cachedResponse(
+            CacheInvalidationArticleHost::findOrFail($article),
+        ));
+        Route::get('/api/news/{news}', static fn (string $news): array => $cachedResponse(
+            CacheInvalidationNewsHost::findOrFail($news),
+        ));
+        $articleUri = "/api/articles/{$article->getKey()}";
+        $sourceNewsUri = "/api/news/{$sourceNews->getKey()}";
+        $destinationNewsUri = "/api/news/{$destinationNews->getKey()}";
+
+        foreach ([$articleUri, $sourceNewsUri, $destinationNewsUri] as $uri) {
+            $this->getJson($uri)->assertOk();
+            $this->getJson($uri)->assertOk();
+        }
+        $this->getJson($articleUri)
+            ->assertJsonPath('content.0.left.0.content', 'Moved cache sentinel')
+            ->assertJsonPath('content.1.right', []);
+        $this->getJson($sourceNewsUri)
+            ->assertJsonPath('content.0.left.0.content', 'Moved cache sentinel');
+        $this->getJson($destinationNewsUri)
+            ->assertJsonPath('content.0.right', []);
+        foreach ($buildKeys as $buildKey) {
+            $this->assertSame(1, Cache::get($buildKey));
+        }
+
+        $this->assertSame(0, DB::transactionLevel());
+        DB::transaction(function () use (
+            $article,
+            $articleUri,
+            $destinationColumn,
+            $destinationNewsUri,
+            $placementId,
+            $sourceColumn,
+            $sourceNewsUri,
+            $text,
+        ): void {
+            Livewire::test(TgsCanvas::class, ['canvasId' => $article->canvas('content')->id])
+                ->call(
+                    'moveBlockAcrossSlots',
+                    $text->id,
+                    'block',
+                    $sourceColumn->id,
+                    'left',
+                    'block',
+                    $destinationColumn->id,
+                    'right',
+                    null,
+                    null,
+                    (int) $placementId,
+                )
+                ->assertSuccessful();
+
+            $this->assertSame(1, DB::transactionLevel());
+            $this->assertDatabaseHas('tgs_block_placements', [
+                'id' => $placementId,
+                'container_type' => 'block',
+                'container_id' => $destinationColumn->id,
+                'slot' => 'right',
+                'block_id' => $text->id,
+            ]);
+            $this->getJson($articleUri)
+                ->assertJsonPath('content.0.left.0.content', 'Moved cache sentinel')
+                ->assertJsonPath('content.1.right', []);
+            $this->getJson($sourceNewsUri)
+                ->assertJsonPath('content.0.left.0.content', 'Moved cache sentinel');
+            $this->getJson($destinationNewsUri)
+                ->assertJsonPath('content.0.right', []);
+        });
+        $this->assertSame(0, DB::transactionLevel());
+
+        $articleResponse = $this->getJson($articleUri)
+            ->assertOk()
+            ->assertJsonPath('content.0.left', [])
+            ->assertJsonPath('content.1.right.0.content', 'Moved cache sentinel')
+            ->assertJsonCount(1, 'content.1.right');
+        $sourceResponse = $this->getJson($sourceNewsUri)
+            ->assertOk()
+            ->assertJsonPath('content.0.left', []);
+        $destinationResponse = $this->getJson($destinationNewsUri)
+            ->assertOk()
+            ->assertJsonPath('content.0.right.0.content', 'Moved cache sentinel')
+            ->assertJsonCount(1, 'content.0.right');
+        $this->assertSame(1, substr_count($articleResponse->getContent(), 'Moved cache sentinel'));
+        $this->assertSame(0, substr_count($sourceResponse->getContent(), 'Moved cache sentinel'));
+        $this->assertSame(1, substr_count($destinationResponse->getContent(), 'Moved cache sentinel'));
+        foreach ($buildKeys as $buildKey) {
+            $this->assertSame(2, Cache::get($buildKey));
+        }
+    }
+
+    #[Test]
     public function postgres_reader_can_refill_the_old_value_until_deletion_commits(): void
     {
         if (DB::getDriverName() !== 'pgsql') {

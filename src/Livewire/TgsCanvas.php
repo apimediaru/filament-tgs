@@ -1459,6 +1459,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         string $toSlot,
         ?string $afterBlockId,
         ?string $beforeBlockId,
+        ?int $placementId = null,
     ): void {
         $this->guardWritable();
 
@@ -1480,7 +1481,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             $fromContainerType, $fromContainerId, $fromSlot,
             $blockId,
             $toContainerType, $toContainerId, $toSlot,
-            $afterBlockId, $beforeBlockId,
+            $afterBlockId, $beforeBlockId, $placementId,
         );
 
         if ($moved) {
