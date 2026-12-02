@@ -5,9 +5,33 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+### Added
+
+- Accept an optional `placementId` in `CanvasPersistence::deleteBlock()`,
+  `duplicateBlock()`, `detachBlock()` and `moveBlock()` to select a specific
+  occurrence of a block in its slot.
+
+### Changed
+
+- **Compatibility:** Calling `CanvasPersistence::deleteBlock()` without
+  `placementId` now removes only one matching placement in the requested slot;
+  previously it removed every matching placement there. This single-placement
+  behavior is separate from the explicit **Delete everywhere** action, which
+  removes the block from all locations.
+
 ### Fixed
 
 - Require restoring a trashed block before copying or referencing it, including insertion by a saved token.
+- Delete only the selected placement when the same block appears more than once
+  in a slot.
+- Remove outgoing placements when `tgs:gc-block-trash` permanently deletes a
+  container block, without removing live placements of blocks referenced
+  elsewhere.
+- Invalidate caches after commit for every affected host when a nested placement
+  is deleted or moved, including hosts that share the source container and the
+  destination hosts of a move.
+- Remove new media files and their conversions when a block copy or media edit
+  rolls back, while preserving the original files and conversions.
 
 ## [0.1.6] - 2026-11-23
 
