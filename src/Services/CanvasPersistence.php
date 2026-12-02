@@ -1217,7 +1217,7 @@ class CanvasPersistence
                 $placement->placeAtEnd($group);
             }
 
-            $this->signalChanged($fromHost, [$blockId]);
+            $this->signalChanged($fromHost, $fromContainerType === 'block' ? [$blockId, $fromContainerId] : [$blockId]);
             $this->signalChanged($toHost, [$blockId]);
 
             return true;
