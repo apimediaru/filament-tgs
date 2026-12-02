@@ -204,6 +204,10 @@ abstract class TgsBlock
         return (bool) (TgsModels::block()::query()->find($blockId)?->is_locked);
     }
 
+    /**
+     * @deprecated since 0.1.7 The editor binds the authorized block to the form schema.
+     * Custom upload fields should inherit that schema model and read it via `$field->getRecord()`.
+     */
     protected static function resolveMediaHostBlock(?string $blockId): BlockModel
     {
         return TgsModels::block()::firstOrCreate(
