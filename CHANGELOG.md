@@ -5,6 +5,11 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+### Changed
+
+- Remove the contextual instructions link from canvases. Customer guides remain
+  available through the documentation section of the Filament panel.
+
 ## [0.1.6] - 2026-11-23
 
 ### Added

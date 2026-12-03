@@ -2,16 +2,18 @@
 
 namespace ApiMedia\Tgs\Tests\Unit;
 
-use ApiMedia\Tgs\Support\TgsDocumentation;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class DocumentationTest extends TestCase
 {
     #[Test]
-    public function documentation_is_optional(): void
+    public function canvas_has_no_contextual_documentation_link(): void
     {
-        $this->assertNull(TgsDocumentation::url());
+        $view = file_get_contents(dirname(__DIR__, 2).'/resources/views/tgs-canvas.blade.php');
+
+        $this->assertStringNotContainsString('TgsDocumentation', $view);
+        $this->assertStringNotContainsString('tgs::documentation.instruction', $view);
     }
 
     #[Test]

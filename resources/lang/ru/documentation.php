@@ -1,3 +1,0 @@
-<?php
-
-return ['instruction' => 'Инструкция'];
