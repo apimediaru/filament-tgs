@@ -23,3 +23,7 @@ Restoring after “Delete everywhere” returns the block to one location only. 
 For example, a block appears on three pages. To remove it from one page, remove that placement only. Deleting everywhere affects all three pages.
 
 The default trash retention is 60 days. A project can change it. After permanent cleanup, trash recovery is unavailable. Contact an administrator if a lock or permission prevents the required action.
+
+## Copying or referencing a deleted block
+
+While the original is in trash, it cannot be copied or inserted as a reference, including by a previously saved token. Restore the block first. After restoration, its previous ID can be used for either insertion mode again.

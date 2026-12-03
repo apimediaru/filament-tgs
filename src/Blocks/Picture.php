@@ -49,7 +49,6 @@ class Picture extends TgsBlock
             static::mediaUuidHiddenField(),
             SpatieMediaLibraryFileUpload::make('image')
                 ->when(($disk = static::contentMediaDisk()) !== null, fn (SpatieMediaLibraryFileUpload $field) => $field->disk($disk))
-                ->model(fn (Get $get) => static::resolveMediaHostBlock($get('id')))
                 ->required()
                 ->label(__('tgs::filament.tgs.blocks.picture.fields.image.label'))
                 ->customProperties(fn (Get $get): array => ['uuid' => $get('uuid')])

@@ -4,6 +4,7 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
+use ApiMedia\Tgs\Models\BlockDeletion;
 use ApiMedia\Tgs\Models\BlockPlacement;
 use ApiMedia\Tgs\Services\CanvasPersistence;
 use ApiMedia\Tgs\Support\HostDescriptor;
@@ -39,7 +40,8 @@ class TgsCanvasTokenActionTest extends TestCase
             ->mountAction('insertFromTokenAction')
             ->setActionData(['token' => 'ACTION-TOKEN-OK', 'asCopy' => '0'])
             ->callMountedAction()
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertActionNotMounted();
 
         $this->assertTrue(BlockPlacement::query()
             ->where('container_type', $host->containerType)
@@ -47,11 +49,25 @@ class TgsCanvasTokenActionTest extends TestCase
             ->where('slot', $host->slot)
             ->where('block_id', 'ACTION-TOKEN-OK')
             ->exists());
+    }
 
-        // insertFromToken() (called from this action's own ->action() closure) unmounts once
-        // for itself; the action's own submit machinery pops the second (parent
-        // insertBlockAction) level — both should be gone.
-        $this->assertSame([], Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])->get('mountedActions'));
+    #[Test]
+    public function a_late_token_insert_refusal_returns_to_the_picker_without_unlocking_background_scroll(): void
+    {
+        $source = $this->orphanBlock('ACTION-REFUSED');
+        $demo = TgsDemo::factory()->create();
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->call('openPicker')
+            ->mountAction('insertFromTokenAction')
+            ->setActionData(['token' => $source->id, 'asCopy' => '1'])
+            ->assertActionMounted(['insertBlockAction', 'insertFromTokenAction']);
+        $this->partialMock(CanvasPersistence::class)->expects('copyBlockInto')->andReturnNull();
+
+        $component->callMountedAction()
+            ->assertHasNoErrors()
+            ->assertNotified(__('tgs::filament.tgs.canvas.notifications.insert_failed'))
+            ->assertActionMounted('insertBlockAction')
+            ->assertNoJs();
     }
 
     #[Test]
@@ -65,6 +81,63 @@ class TgsCanvasTokenActionTest extends TestCase
             ->setActionData(['token' => 'DOES-NOT-EXIST', 'asCopy' => '1'])
             ->callMountedAction()
             ->assertHasActionErrors(['token']);
+    }
+
+    #[Test]
+    public function submitting_a_trashed_token_as_a_copy_or_reference_shows_an_inline_error(): void
+    {
+        $owner = TgsDemo::factory()->create();
+        $consumer = TgsDemo::factory()->create();
+        $ownerHost = HostDescriptor::forModelSlot($owner, 'content');
+        $consumerHost = HostDescriptor::forModelSlot($consumer, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $source = $persistence->addBlock(
+            $ownerHost,
+            $ownerHost->containerType,
+            $ownerHost->containerId,
+            $ownerHost->slot,
+            'content',
+            ['content' => 'saved token'],
+        );
+        $persistence->forceDeleteEverywhere($source->id);
+        $deletion = BlockDeletion::query()->where('block_id', $source->id)->sole();
+
+        foreach (['1', '0'] as $asCopy) {
+            Livewire::test(TgsCanvas::class, ['canvasId' => $consumer->canvas('content')->id])
+                ->call('openPicker')
+                ->mountAction('insertFromTokenAction')
+                ->setActionData(['token' => $source->id, 'asCopy' => $asCopy])
+                ->callMountedAction()
+                ->assertHasActionErrors(['token']);
+        }
+
+        $this->assertSame(1, Block::query()->count());
+        $this->assertSame(0, BlockPlacement::query()->count());
+        $this->assertNotNull($source->fresh()->deleted_at);
+        $this->assertSame($deletion->transaction_id, $source->fresh()->deleted_op_id);
+
+        $this->assertNotNull($persistence->restoreBlock($deletion->id));
+
+        foreach (['1', '0'] as $asCopy) {
+            Livewire::test(TgsCanvas::class, ['canvasId' => $consumer->canvas('content')->id])
+                ->call('openPicker')
+                ->mountAction('insertFromTokenAction')
+                ->setActionData(['token' => $source->id, 'asCopy' => $asCopy])
+                ->callMountedAction()
+                ->assertHasNoErrors();
+        }
+
+        $consumerPlacements = BlockPlacement::query()
+            ->where('container_type', $consumerHost->containerType)
+            ->where('container_id', $consumerHost->containerId)
+            ->where('slot', $consumerHost->slot)
+            ->get();
+
+        $this->assertCount(2, $consumerPlacements);
+        $this->assertCount(1, $consumerPlacements->where('block_id', $source->id));
+        $this->assertCount(1, $consumerPlacements->where('block_id', '!=', $source->id));
+        $this->assertNull($source->fresh()->deleted_at);
+        $this->assertNull($source->fresh()->deleted_op_id);
     }
 
     #[Test]

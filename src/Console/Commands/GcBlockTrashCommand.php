@@ -71,6 +71,11 @@ class GcBlockTrashCommand extends Command
                         return;
                     }
 
+                    TgsModels::placement()::query()
+                        ->where('container_type', 'block')
+                        ->whereIn('container_id', $blockIds)
+                        ->delete();
+
                     $blocks = TgsModels::block()::query()->whereIn('id', $blockIds)->get();
                     $blocks->each->delete();
                     $blocksDeleted += $blocks->count();

@@ -12,14 +12,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Workbench\App\Models\TgsDemo;
 
 /**
- * Regression: Picture/Gallery::getBlockFields() resolve their own Block row via
- * TgsBlock::resolveMediaHostBlock($get('id')) so the media upload field attaches
- * to the right host. editBlockAction()'s fillForm() used to return only $block->data
- * (a block's DATA payload never contains its own `id` — that's a real Eloquent column,
- * not a form field), so $get('id') resolved null and
- * Block::firstOrCreate(['id' => null], ...) violated blocks.id's NOT NULL constraint —
- * on both adding a NEW media block (auto-opened editBlockAction) and editing an
- * EXISTING one.
+ * The media editor opens on the block created by the canvas, including while it is a draft.
  */
 class TgsCanvasMediaBlockTest extends TestCase
 {

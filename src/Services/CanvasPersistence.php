@@ -342,7 +342,7 @@ class CanvasPersistence
     /**
      * Вставляет уже существующий блок как ссылку: общий placement на чужой `block_id`,
      * без клонирования и без смены владельца блока (в отличие от `duplicateBlock()`).
-     * Возвращает null, если блок с `$blockId` не существует.
+     * Возвращает null, если блок с `$blockId` не существует или находится в корзине.
      */
     public function insertReference(
         HostDescriptor $host,
@@ -356,7 +356,7 @@ class CanvasPersistence
             // Этап 4: a soft-deleted block sits in the trash — reject inserting a reference to
             // it exactly like a non-existent block, rather than resurrecting it as a live
             // placement behind the trash bin's back.
-            if (TgsModels::block()::query()->whereNull('deleted_at')->find($blockId) === null) {
+            if (TgsModels::block()::alive()->find($blockId) === null) {
                 return null;
             }
 
@@ -442,7 +442,8 @@ class CanvasPersistence
      *
      * Возвращает null, если исходник не найден, не размещён в указанном слоте, либо
      * корневой `sourceBlockId` — чужой (не принадлежит хосту и не orphan): дублировать
-     * можно только собственное/orphan-поддерево хоста, а не чужой блок целиком.
+     * можно только собственное/orphan-поддерево хоста, а не чужой блок целиком. Если
+     * передан placementId, он обязан указывать именно на этот блок в этом слоте.
      */
     public function duplicateBlock(
         HostDescriptor $host,
@@ -450,13 +451,14 @@ class CanvasPersistence
         string $containerId,
         string $slot,
         string $sourceBlockId,
+        ?int $placementId = null,
     ): ?Block {
-        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $sourceBlockId): ?Block {
+        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $sourceBlockId, $placementId): ?Block {
             $sourcePlacement = TgsModels::placement()::query()
-                ->where('container_type', $containerType)
-                ->where('container_id', $containerId)
-                ->where('slot', $slot)
+                ->ordered($this->group($containerType, $containerId, $slot))
                 ->where('block_id', $sourceBlockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
             if ($sourcePlacement === null) {
@@ -502,7 +504,7 @@ class CanvasPersistence
      * независимо от исходного владения — используется для вставки-копией из
      * библиотеки блоков и для «добавить в библиотеку».
      *
-     * Возвращает null, если `sourceBlockId` не существует.
+     * Возвращает null, если `sourceBlockId` не существует или находится в корзине.
      */
     public function copyBlockInto(
         HostDescriptor $targetHost,
@@ -513,7 +515,7 @@ class CanvasPersistence
         ?int $position = null,
     ): ?Block {
         return DB::transaction(function () use ($targetHost, $containerType, $containerId, $slot, $sourceBlockId, $position): ?Block {
-            if (TgsModels::block()::find($sourceBlockId) === null) {
+            if (TgsModels::block()::alive()->find($sourceBlockId) === null) {
                 return null;
             }
 
@@ -543,7 +545,7 @@ class CanvasPersistence
      *
      * Заменяет исходный placement на placement на клон в ТОЙ ЖЕ позиции (соседей не
      * сдвигает, новый placement не создаёт). Возвращает null, если такого placement
-     * (container*, slot, block_id=foreignBlockId) не существует.
+     * (container*, slot, block_id=foreignBlockId, placementId если передан) не существует.
      */
     public function detachBlock(
         HostDescriptor $host,
@@ -552,13 +554,14 @@ class CanvasPersistence
         string $slot,
         string $foreignBlockId,
         bool $detachNested = false,
+        ?int $placementId = null,
     ): ?Block {
-        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $foreignBlockId, $detachNested): ?Block {
+        return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $foreignBlockId, $detachNested, $placementId): ?Block {
             $placement = TgsModels::placement()::query()
-                ->where('container_type', $containerType)
-                ->where('container_id', $containerId)
-                ->where('slot', $slot)
+                ->ordered($this->group($containerType, $containerId, $slot))
                 ->where('block_id', $foreignBlockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
             if ($placement === null) {
@@ -648,6 +651,100 @@ class CanvasPersistence
         }
 
         return array_values($roots);
+    }
+
+    /**
+     * Одним пакетным обходом вверх находит стартовые блоки, у которых есть живой путь
+     * до `$host`. Исключённые block-контейнеры считаются уже исчезающими ветками: их
+     * внутренние edges могут сохраняться для восстановления корзины, но не подтверждают
+     * владение живым хостом.
+     *
+     * @param  list<string>  $blockIds
+     * @param  list<string>  $excludedBlockContainerIds
+     * @return array<string, true>
+     */
+    private function blockIdsWithLiveUsageInHost(
+        array $blockIds,
+        HostDescriptor $host,
+        array $excludedBlockContainerIds = [],
+    ): array {
+        $startingIds = array_values(array_unique($blockIds));
+        if ($startingIds === []) {
+            return [];
+        }
+
+        $excludedContainers = array_fill_keys($excludedBlockContainerIds, true);
+        $childrenByParent = [];
+        $directlyUsedByHost = [];
+        $visited = [];
+        $queue = $startingIds;
+
+        while ($queue !== []) {
+            $frontier = array_values(array_diff(array_unique($queue), array_keys($visited)));
+            $queue = [];
+            if ($frontier === []) {
+                continue;
+            }
+
+            $liveIds = TgsModels::block()::query()
+                ->alive()
+                ->whereIn('id', $frontier)
+                ->pluck('id')
+                ->all();
+
+            foreach ($frontier as $id) {
+                $visited[$id] = true;
+            }
+
+            if ($liveIds === []) {
+                continue;
+            }
+
+            $placements = TgsModels::placement()::query()
+                ->whereIn('block_id', $liveIds)
+                ->get(['block_id', 'container_type', 'container_id']);
+
+            foreach ($placements as $placement) {
+                $childId = (string) $placement->block_id;
+
+                if ($placement->container_type === 'block') {
+                    $parentId = (string) $placement->container_id;
+                    if (isset($excludedContainers[$parentId])) {
+                        continue;
+                    }
+
+                    $childrenByParent[$parentId][$childId] = true;
+                    if (! isset($visited[$parentId])) {
+                        $queue[] = $parentId;
+                    }
+
+                    continue;
+                }
+
+                if ($placement->container_type === $host->containerType
+                    && $placement->container_id === $host->containerId) {
+                    $directlyUsedByHost[$childId] = true;
+                }
+            }
+        }
+
+        $usedByHost = $directlyUsedByHost;
+        $queue = array_keys($directlyUsedByHost);
+
+        while ($queue !== []) {
+            $parentId = array_shift($queue);
+
+            foreach (array_keys($childrenByParent[$parentId] ?? []) as $childId) {
+                if (isset($usedByHost[$childId])) {
+                    continue;
+                }
+
+                $usedByHost[$childId] = true;
+                $queue[] = $childId;
+            }
+        }
+
+        return array_intersect_key($usedByHost, array_fill_keys($startingIds, true));
     }
 
     /**
@@ -1006,7 +1103,7 @@ class CanvasPersistence
 
     /**
      * New primitive (Этап 2, слайс D): moves an EXISTING placement of `$blockId` (identified by
-     * its current `(fromContainerType, fromContainerId, fromSlot)`, the same disambiguation
+     * its current `(fromContainerType, fromContainerId, fromSlot, placementId)`, the same disambiguation
      * `duplicateBlock()`/`detachBlock()`/`extractToLibrary()` already use — a block can occupy
      * several placements at once, so `$blockId` alone never uniquely identifies the row to move)
      * to `(toContainerType, toContainerId, toSlot)`, optionally anchored next to `$afterBlockId`/
@@ -1052,16 +1149,17 @@ class CanvasPersistence
         string $toSlot,
         ?string $afterBlockId = null,
         ?string $beforeBlockId = null,
+        ?int $placementId = null,
     ): bool {
         return DB::transaction(function () use (
             $fromHost, $toHost, $fromContainerType, $fromContainerId, $fromSlot,
-            $blockId, $toContainerType, $toContainerId, $toSlot, $afterBlockId, $beforeBlockId,
+            $blockId, $toContainerType, $toContainerId, $toSlot, $afterBlockId, $beforeBlockId, $placementId,
         ): bool {
             $placement = TgsModels::placement()::query()
-                ->where('container_type', $fromContainerType)
-                ->where('container_id', $fromContainerId)
-                ->where('slot', $fromSlot)
+                ->ordered($this->group($fromContainerType, $fromContainerId, $fromSlot))
                 ->where('block_id', $blockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
             if ($placement === null) {
@@ -1117,7 +1215,7 @@ class CanvasPersistence
                 $placement->placeAtEnd($group);
             }
 
-            $this->signalChanged($fromHost, [$blockId]);
+            $this->signalChanged($fromHost, $fromContainerType === 'block' ? [$blockId, $fromContainerId] : [$blockId]);
             $this->signalChanged($toHost, [$blockId]);
 
             return true;
@@ -1162,8 +1260,9 @@ class CanvasPersistence
         string $containerId,
         string $slot,
         string $blockId,
+        ?int $placementId = null,
     ): void {
-        DB::transaction(function () use ($host, $containerType, $containerId, $slot, $blockId): void {
+        DB::transaction(function () use ($host, $containerType, $containerId, $slot, $blockId, $placementId): void {
             // Этап 4, Слайс B: capture the root's positional anchor (rank-neighbours in the
             // slot it's about to be unlinked from) BEFORE the placement row disappears below —
             // there's nothing left to derive it from afterwards. A single transaction_id (one
@@ -1176,23 +1275,24 @@ class CanvasPersistence
                     'slot' => $slot,
                 ]))
                 ->where('block_id', $blockId)
+                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+                ->lockForUpdate()
                 ->first();
 
-            $anchor = $targetPlacement !== null ? $this->anchorForPlacement($targetPlacement) : null;
+            if ($targetPlacement === null) {
+                return;
+            }
+
+            $anchor = $this->anchorForPlacement($targetPlacement);
 
             // Removing this one edge is all it takes — fractional ranks need no compaction of
             // the remaining siblings afterwards (unlike the old dense-integer `position`, which
             // required renumbering everything after the removed row).
-            TgsModels::placement()::query()
-                ->where('container_type', $containerType)
-                ->where('container_id', $containerId)
-                ->where('slot', $slot)
-                ->where('block_id', $blockId)
-                ->delete();
+            $targetPlacement->delete();
 
             $this->cascadeOwnedSubtree($host, $blockId, (string) Str::ulid(), $this->resolveCanvasId($host), $anchor);
 
-            $this->signalChanged($host, [$blockId]);
+            $this->signalChanged($host, $containerType === 'block' ? [$blockId, $containerId] : [$blockId]);
         });
     }
 
@@ -1467,7 +1567,7 @@ class CanvasPersistence
                 $clone->save();
             }
 
-            $this->deleteBlock($pageHost, $containerType, $containerId, $slot, $sourceBlockId);
+            $this->deleteBlock($pageHost, $containerType, $containerId, $slot, $sourceBlockId, $sourcePlacement->id);
 
             $reference = $this->insertReference($pageHost, $containerType, $containerId, $slot, $clone->id);
 
@@ -1566,15 +1666,7 @@ class CanvasPersistence
     public function editBlockData(HostDescriptor $host, string $blockId, array $data): void
     {
         $block = TgsModels::block()::find($blockId);
-        if ($block === null) {
-            return;
-        }
-
-        $ownedByHost = ($block->owner_container_type === $host->containerType
-                && $block->owner_container_id === $host->containerId)
-            || $block->owner_container_type === 'orphan';
-
-        if (! $ownedByHost) {
+        if ($block === null || ! $block->belongsToHostOrIsOrphan($host)) {
             return;
         }
 
@@ -1820,13 +1912,15 @@ class CanvasPersistence
         }
 
         if (TgsModels::placement()::query()->where('block_id', $blockId)->exists()) {
-            // Пережил своего владельца (ещё используется где-то ещё) — переоткрепляем на
+            $stillUsedByOwner = isset($this->blockIdsWithLiveUsageInHost([$blockId], $host)[$blockId]);
+
+            // Пережил своего владельца только во внешнем хосте — переоткрепляем на
             // orphan-sentinel вместо того чтобы owner_container_* продолжал указывать на
             // хост, который блок больше не содержит (или которого может уже не быть).
             // Иначе isForeignBlock()/blockBelongsToHost() считает блок "чужим" НАВСЕГДА для
             // любого живого хоста, включая того, кто им реально пользуется, — orphan уже
             // трактуется этими проверками как "свой" для кого угодно.
-            if ($block->owner_container_type !== 'orphan') {
+            if (! $stillUsedByOwner && $block->owner_container_type !== 'orphan') {
                 $block->update(TgsModels::block()::unclaimedOwner());
             }
 
@@ -1835,6 +1929,7 @@ class CanvasPersistence
 
         $queue = [$blockId];
         $toDelete = [];
+        $survivingChildren = [];
         while ($queue !== []) {
             $current = array_shift($queue);
             $toDelete[$current] = true;
@@ -1883,18 +1978,30 @@ class CanvasPersistence
                     ->exists();
 
                 if ($stillUsedElsewhere) {
-                    // Тот же случай, что и в начале метода, на уровень глубже: ребёнок
-                    // пережил удаляемое поддерево (используется где-то ещё отдельно от
-                    // родителя) — переоткрепляем, а не оставляем висеть на исчезающем
-                    // владельце.
-                    TgsModels::block()::query()->where('id', $childId)->where('owner_container_type', '!=', 'orphan')
-                        ->update(TgsModels::block()::unclaimedOwner());
+                    $survivingChildren[$childId] = true;
 
                     continue;
                 }
 
                 $queue[] = $childId;
             }
+        }
+
+        // Все пережившие каскад дети проверяются одним общим DAG-обходом. В мягком
+        // режиме внутренние edges удаляемого поддерева остаются для восстановления,
+        // поэтому ни один контейнер из `$toDelete` не считается живым путём к владельцу.
+        $childrenUsedByOwner = $this->blockIdsWithLiveUsageInHost(
+            array_keys($survivingChildren),
+            $host,
+            excludedBlockContainerIds: array_keys($toDelete),
+        );
+        $orphanedChildIds = array_diff(array_keys($survivingChildren), array_keys($childrenUsedByOwner));
+
+        if ($orphanedChildIds !== []) {
+            TgsModels::block()::query()
+                ->whereIn('id', $orphanedChildIds)
+                ->where('owner_container_type', '!=', 'orphan')
+                ->update(TgsModels::block()::unclaimedOwner());
         }
 
         if ($transactionId === null) {
