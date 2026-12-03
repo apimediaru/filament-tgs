@@ -53,6 +53,16 @@ class CanvasPersistence
         ]);
     }
 
+    private function lockSelectedPlacement(GroupKey $group, string $blockId, ?int $placementId): ?BlockPlacement
+    {
+        return TgsModels::placement()::query()
+            ->ordered($group)
+            ->where('block_id', $blockId)
+            ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
+            ->lockForUpdate()
+            ->first();
+    }
+
     /**
      * Resolves the legacy "insert at integer index N" contract onto the package's anchor-based
      * `placeInto()`: the new placement lands immediately before whichever placement currently
@@ -454,12 +464,7 @@ class CanvasPersistence
         ?int $placementId = null,
     ): ?Block {
         return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $sourceBlockId, $placementId): ?Block {
-            $sourcePlacement = TgsModels::placement()::query()
-                ->ordered($this->group($containerType, $containerId, $slot))
-                ->where('block_id', $sourceBlockId)
-                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
-                ->lockForUpdate()
-                ->first();
+            $sourcePlacement = $this->lockSelectedPlacement($this->group($containerType, $containerId, $slot), $sourceBlockId, $placementId);
 
             if ($sourcePlacement === null) {
                 return null;
@@ -557,12 +562,7 @@ class CanvasPersistence
         ?int $placementId = null,
     ): ?Block {
         return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $foreignBlockId, $detachNested, $placementId): ?Block {
-            $placement = TgsModels::placement()::query()
-                ->ordered($this->group($containerType, $containerId, $slot))
-                ->where('block_id', $foreignBlockId)
-                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
-                ->lockForUpdate()
-                ->first();
+            $placement = $this->lockSelectedPlacement($this->group($containerType, $containerId, $slot), $foreignBlockId, $placementId);
 
             if ($placement === null) {
                 return null;
@@ -1155,12 +1155,7 @@ class CanvasPersistence
             $fromHost, $toHost, $fromContainerType, $fromContainerId, $fromSlot,
             $blockId, $toContainerType, $toContainerId, $toSlot, $afterBlockId, $beforeBlockId, $placementId,
         ): bool {
-            $placement = TgsModels::placement()::query()
-                ->ordered($this->group($fromContainerType, $fromContainerId, $fromSlot))
-                ->where('block_id', $blockId)
-                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
-                ->lockForUpdate()
-                ->first();
+            $placement = $this->lockSelectedPlacement($this->group($fromContainerType, $fromContainerId, $fromSlot), $blockId, $placementId);
 
             if ($placement === null) {
                 return false;
@@ -1268,16 +1263,7 @@ class CanvasPersistence
             // there's nothing left to derive it from afterwards. A single transaction_id (one
             // ULID) is minted here, once per delete call, regardless of how large the owned
             // subtree cascadeOwnedSubtree() ends up walking — "one operation, one journal row".
-            $targetPlacement = TgsModels::placement()::query()
-                ->ordered(GroupKey::of([
-                    'container_type' => $containerType,
-                    'container_id' => $containerId,
-                    'slot' => $slot,
-                ]))
-                ->where('block_id', $blockId)
-                ->when($placementId !== null, fn ($query) => $query->whereKey($placementId))
-                ->lockForUpdate()
-                ->first();
+            $targetPlacement = $this->lockSelectedPlacement($this->group($containerType, $containerId, $slot), $blockId, $placementId);
 
             if ($targetPlacement === null) {
                 return;

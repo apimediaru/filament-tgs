@@ -11,7 +11,7 @@ Namespace `ApiMedia\Tgs`. Вывод — типизированный JSON; фр
 ```bash
 composer require filament/filament:'^5.0'
 php artisan filament:install --panels
-composer require apimediaru/filament-tgs:'^0.1' -W
+composer require apimediaru/filament-tgs:'^0.2' -W
 php artisan vendor:publish --tag=tgs-config
 php artisan vendor:publish --provider='Spatie\MediaLibrary\MediaLibraryServiceProvider' --tag=medialibrary-migrations
 php artisan migrate
@@ -241,7 +241,7 @@ public static function contentMediaDisk(): ?string
 Для своего блока с полем JavaScript можно тем же способом вернуть
 `BlockSpec::for(static::class, data: ['count' => $initial])` из `Counter::blockSpec(int $initial = 0)`.
 
-### Обновление наследников встроенных блоков с v0.1.6
+### Обновление наследников встроенных блоков с v0.1.6 и v0.1.7
 
 Если ваш класс переопределял встроенный `seed()`, переименуйте и метод, и его вызовы
 в `blockSpec()`, чтобы фабрика продолжила использовать ваш рецепт.
