@@ -5,8 +5,11 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 ### Added
 
+- Document Filament theme integration and demonstrate a custom JavaScript field in the Workbench Counter block.
 - Build factory recipes from a descriptor class with `BlockSpec::for($blockClass, …)`.
   Use `BlockSpec::of($key, …)` when the type is known by its string key.
 - Accept an optional `placementId` in `CanvasPersistence::deleteBlock()`,
@@ -155,7 +158,10 @@ breaking changes; patch releases preserve the public API.
 - Demo seeding preserves existing edited content and account passwords.
 - Collection and lock action labels respect the active locale.
 
-[Unreleased]: https://github.com/apimediaru/filament-tgs/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/apimediaru/filament-tgs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/apimediaru/filament-tgs/compare/v0.1.7...v0.2.0
+[0.1.7]: https://github.com/apimediaru/filament-tgs/compare/v0.1.6...v0.1.7
+[0.1.6]: https://github.com/apimediaru/filament-tgs/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/apimediaru/filament-tgs/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/apimediaru/filament-tgs/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/apimediaru/filament-tgs/compare/v0.1.2...v0.1.3
