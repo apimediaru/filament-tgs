@@ -470,11 +470,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             return false;
         }
 
-        $host = $this->host();
-
-        return ($block->owner_container_type === $host->containerType
-                && $block->owner_container_id === $host->containerId)
-            || $block->owner_container_type === 'orphan';
+        return $block->belongsToHostOrIsOrphan($this->host());
     }
 
     /**
@@ -617,7 +613,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
     /**
      * Отображаемая метка блока по id (Этап 4, Слайс E) — тип резолвится напрямую из БД, т.к.
-     * deleteBlockAction()'s arguments несут только id/parent/slot, не type (в отличие от
+     * deleteBlockAction()'s arguments несут только id/placementId/parent/slot, не type (в отличие от
      * editBlockAction). Собственное имя блока (`\ApiMedia\Tgs\Support\TgsModels::block()::$name`), если задано, предпочтительнее
      * generic-метки типа — тот же приоритет, что и `TgsTrashDrawer::describeEntry()`'s preview.
      */
@@ -678,7 +674,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      * Дублирует корневой блок: глубокая копия поддерева (+ медиа) через
      * CanvasPersistence::duplicateBlock, вставляется сразу после исходника.
      */
-    public function duplicateRootBlock(string $blockId): void
+    public function duplicateRootBlock(string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -688,12 +684,12 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
         $host = $this->host();
         app(CanvasPersistence::class)->duplicateBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, $blockId,
+            $host, $host->containerType, $host->containerId, $host->slot, $blockId, $placementId,
         );
         $this->markSaved();
     }
 
-    public function duplicateChildBlock(string $parentBlockId, string $slot, string $blockId): void
+    public function duplicateChildBlock(string $parentBlockId, string $slot, string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -702,7 +698,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             return;
         }
 
-        app(CanvasPersistence::class)->duplicateBlock($this->host(), 'block', $parentBlockId, $slot, $blockId);
+        app(CanvasPersistence::class)->duplicateBlock($this->host(), 'block', $parentBlockId, $slot, $blockId, $placementId);
         $this->markSaved();
     }
 
@@ -887,35 +883,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function insertFromLibrary(string $libraryBlockId, bool $asCopy): void
     {
-        $this->guardWritable();
-
-        $target = $this->resolvePickerTarget();
-        if ($target === null) {
-            $this->closePicker();
-
-            return;
-        }
-
-        $libraryBlockType = TgsModels::block()::find($libraryBlockId)?->type;
-        $allowedTypes = array_column($this->getPickerBlocksProperty(), 'type');
-
-        if ($libraryBlockType === null || ! in_array($libraryBlockType, $allowedTypes, true)) {
-            return;
-        }
-
-        $host = $this->host();
-        [$containerType, $containerId, $slot] = $target;
-
-        $persistence = app(CanvasPersistence::class);
-
-        if ($asCopy) {
-            $persistence->copyBlockInto($host, $containerType, $containerId, $slot, $libraryBlockId, $this->pickerPosition);
-        } else {
-            $persistence->insertReference($host, $containerType, $containerId, $slot, $libraryBlockId, $this->pickerPosition);
-        }
-
-        $this->markSaved();
-        $this->closePicker();
+        $this->insertExistingBlock($libraryBlockId, $asCopy);
     }
 
     /**
@@ -933,6 +901,11 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function insertFromToken(string $token, bool $asCopy): void
     {
+        $this->insertExistingBlock($token, $asCopy);
+    }
+
+    private function insertExistingBlock(string $blockId, bool $asCopy): void
+    {
         $this->guardWritable();
 
         $target = $this->resolvePickerTarget();
@@ -942,10 +915,19 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             return;
         }
 
-        $tokenBlockType = TgsModels::block()::find($token)?->type;
+        $block = TgsModels::block()::alive()->find($blockId);
+
+        if ($block === null) {
+            $this->notifyInsertFailure(__('tgs::filament.tgs.canvas.token.errors.not_found'));
+
+            return;
+        }
+
         $allowedTypes = array_column($this->getPickerBlocksProperty(), 'type');
 
-        if ($tokenBlockType === null || ! in_array($tokenBlockType, $allowedTypes, true)) {
+        if (! in_array($block->type, $allowedTypes, true)) {
+            $this->notifyInsertFailure(__('tgs::filament.tgs.canvas.token.errors.type_not_allowed'));
+
             return;
         }
 
@@ -954,10 +936,14 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
         $persistence = app(CanvasPersistence::class);
 
-        if ($asCopy) {
-            $persistence->copyBlockInto($host, $containerType, $containerId, $slot, $token, $this->pickerPosition);
-        } else {
-            $persistence->insertReference($host, $containerType, $containerId, $slot, $token, $this->pickerPosition);
+        $inserted = $asCopy
+            ? $persistence->copyBlockInto($host, $containerType, $containerId, $slot, $blockId, $this->pickerPosition)
+            : $persistence->insertReference($host, $containerType, $containerId, $slot, $blockId, $this->pickerPosition);
+
+        if ($inserted === null) {
+            $this->notifyInsertFailure(__('tgs::filament.tgs.canvas.notifications.insert_failed'));
+
+            return;
         }
 
         $this->markSaved();
@@ -1267,7 +1253,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     ->label(__('tgs::filament.tgs.canvas.token.field_label'))
                     ->required()
                     ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                        $block = TgsModels::block()::find($value);
+                        $block = TgsModels::block()::alive()->find($value);
 
                         if ($block === null) {
                             $fail(__('tgs::filament.tgs.canvas.token.errors.not_found'));
@@ -1306,16 +1292,19 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     ->inline(),
             ])
             ->modalSubmitActionLabel(__('tgs::filament.tgs.canvas.token.insert_button'))
-            ->action(function (array $data): void {
+            ->action(function (array $data, Action $action): void {
                 $this->guardWritable();
 
                 $this->insertFromToken($data['token'], (bool) $data['asCopy']);
 
-                // insertFromToken() already called closePicker() (a single unmountAction()),
-                // popping this NESTED insertFromTokenAction off — but insertBlockAction (the
-                // picker drawer itself) is still open behind it. Pop it too, matching
-                // insertFromCollection()'s own double-unmount for the exact same nesting
-                // reason (see that method's docblock).
+                // On refusal only the token form should close. Keep the picker and its
+                // scroll lock so the editor can choose another block.
+                if ($this->isActionMounted($action)) {
+                    $this->unmountAction(canCancelParentActions: false);
+
+                    return;
+                }
+
                 $this->unmountAction();
                 $this->releaseStuckScrollLock();
             });
@@ -1385,7 +1374,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         $this->markSaved();
     }
 
-    public function deleteRootBlock(string $blockId): void
+    public function deleteRootBlock(string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -1395,12 +1384,12 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
         $host = $this->host();
         app(CanvasPersistence::class)->deleteBlock(
-            $host, $host->containerType, $host->containerId, $host->slot, $blockId,
+            $host, $host->containerType, $host->containerId, $host->slot, $blockId, $placementId,
         );
         $this->markSaved();
     }
 
-    public function deleteChildBlock(string $parentBlockId, string $slot, string $blockId): void
+    public function deleteChildBlock(string $parentBlockId, string $slot, string $blockId, ?int $placementId = null): void
     {
         $this->guardWritable();
 
@@ -1413,7 +1402,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         }
 
         app(CanvasPersistence::class)->deleteBlock(
-            $this->host(), 'block', $parentBlockId, $slot, $blockId,
+            $this->host(), 'block', $parentBlockId, $slot, $blockId, $placementId,
         );
         $this->markSaved();
     }
@@ -1484,6 +1473,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         string $toSlot,
         ?string $afterBlockId,
         ?string $beforeBlockId,
+        ?int $placementId = null,
     ): void {
         $this->guardWritable();
 
@@ -1505,7 +1495,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             $fromContainerType, $fromContainerId, $fromSlot,
             $blockId,
             $toContainerType, $toContainerId, $toSlot,
-            $afterBlockId, $beforeBlockId,
+            $afterBlockId, $beforeBlockId, $placementId,
         );
 
         if ($moved) {
@@ -1643,6 +1633,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 }
 
                 $parent = $arguments['parent'] ?? null;
+                $placementId = isset($arguments['placementId']) ? (int) $arguments['placementId'] : null;
                 if (($data['deleteChoice'] ?? null) === 'force') {
                     Gate::authorize('tgs.deleteEverywhere');
                 }
@@ -1662,9 +1653,9 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 }
 
                 if ($parent === null) {
-                    $this->deleteRootBlock($blockId);
+                    $this->deleteRootBlock($blockId, $placementId);
                 } else {
-                    $this->deleteChildBlock($parent, (string) $arguments['slot'], $blockId);
+                    $this->deleteChildBlock($parent, (string) $arguments['slot'], $blockId, $placementId);
                 }
             });
     }
@@ -1740,17 +1731,30 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     $arguments['slot'],
                     $arguments['block'],
                     (bool) ($data['detachNested'] ?? false),
+                    isset($arguments['placementId']) ? (int) $arguments['placementId'] : null,
                 );
                 $this->markSaved();
             });
+    }
+
+    private function lockEditableBlock(Schema $schema, array $arguments): ?Block
+    {
+        $this->guardWritable();
+        $block = app(BlockEditData::class)->lockFormBlock($schema, $arguments);
+        if ($block === null || ! $block->belongsToHostOrIsOrphan($this->host()) || TgsBlock::isLockedForCurrentUser($block->id)) {
+            return null;
+        }
+
+        return $block;
     }
 
     public function editBlockAction(): Action
     {
         return Action::make('editBlockAction')
             ->databaseTransaction()
-            ->beforeFormValidated(function (): void {
-                app(BlockEditData::class)->prepareValidation($this->getMountedActionSchema());
+            ->beforeFormValidated(function (Action $action, array $arguments): void {
+                $schema = $this->getMountedActionSchema();
+                app(BlockEditData::class)->prepareBlockForValidation($action, $schema, $this->lockEditableBlock($schema, $arguments));
             })
             ->afterFormFilled(function (): void {
                 $this->blockEditItems = app(BlockEditData::class)->captureItems(
@@ -1762,12 +1766,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 $block = TgsModels::block()::find($arguments['block'] ?? null);
                 $this->blockEditOriginal = $block->data ?? [];
 
-                // `id` isn't part of $block->data (a real Eloquent column, not a form
-                // field) — but media-backed blocks (Picture/Gallery) read it via
-                // Get('id') to resolve which Block row their upload attaches to
-                // (TgsBlock::resolveMediaHostBlock()). Without it, $get('id') is
-                // null and firstOrCreate(['id' => null], ...) violates the NOT NULL
-                // constraint on blocks.id.
+                // Keep the ID available to existing custom descriptor forms.
                 return [
                     ...$this->blockEditOriginal,
                     'id' => $arguments['block'] ?? null,
@@ -1775,8 +1774,10 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 ];
             })
             ->schema(function (array $arguments, Schema $schema): array {
+                $block = TgsModels::block()::find($arguments['block'] ?? null);
+                $schema->model($block);
                 $fields = self::blockEditSchema(
-                    TgsModels::block()::find($arguments['block'] ?? null)?->type,
+                    $block?->type,
                     $this->isRootBlockOnEdit($arguments),
                     $this->isCollectionHost(),
                     $schema,
@@ -1836,7 +1837,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             // any block class (Filament's CanBeDisabled::isDisabled() checks the container
             // chain). This governs only what the modal RENDERS; it is not the enforcement
             // boundary (Filament explicitly documents disabled() as UI-only, not security) — the
-            // actual guard is guardWritable() in the action() closure below, untouched by Task 4.
+            // submit is guarded on the server before Filament persists form relationships.
             ->disabledSchema(fn (): bool => $this->readonly)
             // No submit path in view mode (§3): returning false from this closure makes
             // getModalSubmitAction() return null, so the modal's footer offers only the cancel/
@@ -1844,9 +1845,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
             // submit action untouched.
             ->modalSubmitAction(fn (): ?bool => $this->readonly ? false : null)
             ->action(function (array $data, array $arguments, Schema $schema): void {
-                $this->guardWritable();
-
-                if (TgsBlock::isLockedForCurrentUser($arguments['block'] ?? null)) {
+                $block = app(BlockEditData::class)->blockForSubmission($schema, fn () => $this->lockEditableBlock($schema, $arguments));
+                if ($block === null) {
                     return;
                 }
 
@@ -1857,11 +1857,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 $name = trim((string) ($data['_name'] ?? ''));
                 unset($data['_name']);
 
-                $block = TgsModels::block()::query()->lockForUpdate()->find($arguments['block']);
-                $wasDraft = $block !== null && $block->committed_at === null;
-                if ($block !== null) {
-                    $data = app(BlockEditData::class)->merge($block->data, $data, $schema, $this->blockEditItems);
-                }
+                $wasDraft = $block->committed_at === null;
+                $data = app(BlockEditData::class)->merge($block->data, $data, $schema, $this->blockEditItems);
 
                 if ($wasDraft) {
                     // ADR-020: черновик — сабмит коммитит и размещает атомарно.
@@ -1876,7 +1873,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                     );
                     $this->draftBlockId = null;
                 } else {
-                    app(CanvasPersistence::class)->editBlockData($this->host(), $arguments['block'], $data);
+                    app(CanvasPersistence::class)->editBlockData($this->host(), $block->id, $data);
                 }
 
                 // Task 6/5: `name` is a real column, written separately from the `data` JSON
@@ -1884,7 +1881,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
                 // `_name` field was actually in the schema (canNameBlockOnEdit()), but guard
                 // again here since $data is client-suppliable.
                 if ($this->canNameBlockOnEdit($arguments)) {
-                    app(CanvasPersistence::class)->renameBlock($this->host(), $arguments['block'], $name);
+                    app(CanvasPersistence::class)->renameBlock($this->host(), $block->id, $name);
                 }
 
                 $this->markSaved();
@@ -1936,6 +1933,14 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
         Notification::make()
             ->title($title)
             ->success()
+            ->send();
+    }
+
+    private function notifyInsertFailure(string $title): void
+    {
+        Notification::make()
+            ->title($title)
+            ->warning()
             ->send();
     }
 

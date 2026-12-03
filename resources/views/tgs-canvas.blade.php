@@ -23,6 +23,7 @@
             crossSlotMove(event) {
                 const ids = event.to.sortable.toArray();
                 const blockId = event.item.getAttribute('x-sortable-item');
+                const placementId = Number(event.item.dataset.placementId);
                 const idx = ids.indexOf(blockId);
                 const afterBlockId = idx > 0 ? ids[idx - 1] : null;
                 const beforeBlockId = idx > -1 && idx < ids.length - 1 ? ids[idx + 1] : null;
@@ -31,7 +32,7 @@
                     blockId,
                     event.from.dataset.containerType, event.from.dataset.containerId, event.from.dataset.slot,
                     event.to.dataset.containerType, event.to.dataset.containerId, event.to.dataset.slot,
-                    afterBlockId, beforeBlockId,
+                    afterBlockId, beforeBlockId, placementId,
                 );
             },
         @endunless

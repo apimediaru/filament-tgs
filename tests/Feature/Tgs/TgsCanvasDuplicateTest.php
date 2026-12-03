@@ -5,6 +5,9 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
 use ApiMedia\Tgs\Models\BlockPlacement;
+use ApiMedia\Tgs\Services\CanvasPersistence;
+use ApiMedia\Tgs\Services\CanvasTreeReader;
+use ApiMedia\Tgs\Support\HostDescriptor;
 use ApiMedia\Tgs\Tests\TgsUiTestCase as TestCase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -14,6 +17,84 @@ use Workbench\App\Models\TgsDemo;
 class TgsCanvasDuplicateTest extends TestCase
 {
     use RefreshDatabase;
+
+    #[Test]
+    public function duplicating_the_second_reused_placement_inserts_the_copy_directly_after_it(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $shared = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Shared'],
+        );
+        $middle = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Middle'],
+        );
+        $secondSharedPlacement = $persistence->insertReference(
+            $host, $host->containerType, $host->containerId, $host->slot, $shared->id,
+        );
+        $tail = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Tail'],
+        );
+
+        $before = app(CanvasTreeReader::class)->read($host);
+        $placementIds = array_column($before, 'placementId');
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id]);
+
+        $component
+            ->assertSeeHtml("duplicateRootBlock(&#039;{$shared->id}&#039;, {$placementIds[0]})")
+            ->assertSeeHtml("duplicateRootBlock(&#039;{$shared->id}&#039;, {$secondSharedPlacement->id})")
+            ->call('duplicateRootBlock', $shared->id, $secondSharedPlacement->id)
+            ->assertSuccessful();
+
+        $after = app(CanvasTreeReader::class)->read($host);
+        $copyId = $after[3]['id'];
+
+        $this->assertSame(
+            [$shared->id, $middle->id, $shared->id, $copyId, $tail->id],
+            array_column($after, 'id'),
+        );
+        $this->assertSame(
+            [$placementIds[0], $placementIds[1], $placementIds[2], $placementIds[3]],
+            [$after[0]['placementId'], $after[1]['placementId'], $after[2]['placementId'], $after[4]['placementId']],
+        );
+        $this->assertNotSame($shared->id, $copyId);
+        $this->assertFalse(in_array($after[3]['placementId'], $placementIds, true));
+
+        $copy = Block::findOrFail($copyId);
+        $this->assertSame('content', $copy->type);
+        $this->assertSame(['content' => 'Shared'], $copy->data);
+        $this->assertSame($host->containerType, $copy->owner_container_type);
+        $this->assertSame($host->containerId, $copy->owner_container_id);
+        $this->assertSame(['content' => 'Shared'], $shared->fresh()->data);
+    }
+
+    #[Test]
+    public function duplicating_does_not_fall_back_when_the_placement_id_does_not_match_the_block(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $source = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Source'],
+        );
+        $neighbor = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'Neighbor'],
+        );
+        $neighborPlacementId = BlockPlacement::query()->where('block_id', $neighbor->id)->firstOrFail()->id;
+        $before = app(CanvasTreeReader::class)->read($host);
+        $blockCount = Block::query()->count();
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->call('duplicateRootBlock', $source->id, $neighborPlacementId)
+            ->assertSuccessful();
+
+        $after = app(CanvasTreeReader::class)->read($host);
+
+        $this->assertSame($blockCount, Block::query()->count());
+        $this->assertSame(array_column($before, 'id'), array_column($after, 'id'));
+        $this->assertSame(array_column($before, 'placementId'), array_column($after, 'placementId'));
+    }
 
     #[Test]
     public function duplicating_a_root_block_inserts_a_copy_with_the_same_type_and_data(): void

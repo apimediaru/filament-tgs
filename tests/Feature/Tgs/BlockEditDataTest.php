@@ -7,6 +7,7 @@ use ApiMedia\Tgs\Livewire\OrphanedBlocksTable;
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
 use ApiMedia\Tgs\Services\CanvasPersistence;
+use ApiMedia\Tgs\Support\BlockEditData;
 use ApiMedia\Tgs\Support\TgsCommonSettings;
 use ApiMedia\Tgs\Support\TgsConfiguration;
 use ApiMedia\Tgs\Tests\Fixtures\CommonSettings\SiteSettings;
@@ -17,6 +18,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -26,6 +28,17 @@ use Workbench\App\Models\TgsDemo;
 class BlockEditDataTest extends TgsUiTestCase
 {
     use RefreshDatabase;
+
+    #[Test]
+    public function an_empty_edit_form_resolves_its_block_at_submission(): void
+    {
+        $block = Block::factory()->create();
+        $schema = Schema::make()->model($block);
+        $fresh = $block->fresh();
+
+        $this->assertSame($fresh, app(BlockEditData::class)->blockForSubmission($schema, fn () => $fresh));
+        $this->assertNull(app(BlockEditData::class)->blockForSubmission($schema, fn () => null));
+    }
 
     public static function editors(): array
     {

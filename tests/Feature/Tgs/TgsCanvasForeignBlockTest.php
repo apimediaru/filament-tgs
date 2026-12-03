@@ -8,6 +8,7 @@ use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
 use ApiMedia\Tgs\Models\BlockPlacement;
 use ApiMedia\Tgs\Services\CanvasPersistence;
+use ApiMedia\Tgs\Services\CanvasTreeReader;
 use ApiMedia\Tgs\Support\HostDescriptor;
 use ApiMedia\Tgs\Tests\TgsUiTestCase as TestCase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -100,6 +101,65 @@ class TgsCanvasForeignBlockTest extends TestCase
 
         // Original stays intact — this was a detach, not a delete.
         $this->assertNotNull(Block::find($foreign->id));
+    }
+
+    #[Test]
+    public function detach_block_action_replaces_only_the_selected_reused_placement(): void
+    {
+        $demo = TgsDemo::factory()->create();
+        $host = HostDescriptor::forModelSlot($demo, 'content');
+        $persistence = app(CanvasPersistence::class);
+        $foreign = $this->referencedForeign($host);
+        $neighbor = $persistence->addBlock(
+            $host, $host->containerType, $host->containerId, $host->slot, 'content', ['content' => 'neighbor'],
+        );
+        $secondForeignPlacement = $persistence->insertReference(
+            $host, $host->containerType, $host->containerId, $host->slot, $foreign->id,
+        );
+
+        $before = app(CanvasTreeReader::class)->read($host);
+        $placementIds = array_column($before, 'placementId');
+        $ranks = BlockPlacement::query()->whereKey($placementIds)->pluck('rank', 'id')->all();
+
+        $component = Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id]);
+        $htmlBefore = $component->html();
+
+        $component
+            ->callAction('detachBlockAction', arguments: [
+                'block' => $foreign->id,
+                'placementId' => $secondForeignPlacement->id,
+                'containerType' => $host->containerType,
+                'containerId' => $host->containerId,
+                'slot' => $host->slot,
+            ])
+            ->assertSuccessful();
+
+        $after = app(CanvasTreeReader::class)->read($host);
+        $cloneId = $after[2]['id'];
+
+        $this->assertSame([$foreign->id, $neighbor->id, $cloneId], array_column($after, 'id'));
+        $this->assertSame($placementIds, array_column($after, 'placementId'));
+        $this->assertSame($ranks, BlockPlacement::query()->whereKey($placementIds)->pluck('rank', 'id')->all());
+
+        $clone = Block::findOrFail($cloneId);
+        $this->assertNotSame($foreign->id, $clone->id);
+        $this->assertSame($host->containerType, $clone->owner_container_type);
+        $this->assertSame($host->containerId, $clone->owner_container_id);
+        $this->assertSame(['content' => 'shared'], $clone->data);
+
+        Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
+            ->callAction(
+                'editBlockAction',
+                data: ['content' => '<p>detached</p>'],
+                arguments: ['block' => $clone->id, 'type' => 'content'],
+            )
+            ->assertSuccessful();
+
+        $this->assertSame('<p>detached</p>', $clone->fresh()->data['content']);
+        $this->assertSame('shared', $foreign->fresh()->data['content']);
+        $this->assertSame('neighbor', $neighbor->fresh()->data['content']);
+        $this->assertStringContainsString("\\u0022placementId\\u0022:{$placementIds[0]},\\u0022containerType\\u0022", $htmlBefore);
+        $this->assertStringContainsString("\\u0022placementId\\u0022:{$placementIds[2]},\\u0022containerType\\u0022", $htmlBefore);
     }
 
     #[Test]

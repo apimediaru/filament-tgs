@@ -6,6 +6,7 @@ namespace ApiMedia\Tgs\Tests\Feature\Tgs;
 
 use ApiMedia\Tgs\Livewire\TgsCanvas;
 use ApiMedia\Tgs\Models\Block;
+use ApiMedia\Tgs\Models\BlockDeletion;
 use ApiMedia\Tgs\Models\BlockPlacement;
 use ApiMedia\Tgs\Services\CanvasPersistence;
 use ApiMedia\Tgs\Support\HostDescriptor;
@@ -103,7 +104,11 @@ class TgsCanvasDeleteChoiceTest extends TestCase
             ->count());
 
         // ...но блок пережил (используется у consumer) — не удалён физически.
-        $this->assertNotNull(Block::find($block->id));
+        $reloaded = Block::find($block->id);
+        $this->assertNotNull($reloaded);
+        $this->assertSame('orphan', $reloaded->owner_container_type);
+        $this->assertSame('unknown', $reloaded->owner_container_id);
+        $this->assertFalse(BlockDeletion::query()->where('block_id', $block->id)->exists());
         $this->assertTrue(BlockPlacement::query()
             ->where('container_type', $consumer->containerType)
             ->where('container_id', $consumer->containerId)
