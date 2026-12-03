@@ -150,7 +150,7 @@ class TgsCanvasForeignBlockTest extends TestCase
         Livewire::test(TgsCanvas::class, ['canvasId' => $demo->canvas('content')->id])
             ->callAction(
                 'editBlockAction',
-                data: ['content' => 'detached'],
+                data: ['content' => '<p>detached</p>'],
                 arguments: ['block' => $clone->id, 'type' => 'content'],
             )
             ->assertSuccessful();
