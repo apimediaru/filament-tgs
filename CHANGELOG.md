@@ -5,6 +5,8 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-03
+
 ### Changed
 
 - Remove the contextual instructions link from canvases. Customer guides remain
