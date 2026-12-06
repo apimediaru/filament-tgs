@@ -4,6 +4,7 @@ namespace ApiMedia\Tgs\Support;
 
 use ApiMedia\Tgs\Enums\TgsNamedCanvas;
 use ApiMedia\Tgs\Models\Canvas;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
 
 use function app;
@@ -21,9 +22,34 @@ final class TgsAuthorization
         }
     }
 
+    public static function sharedSourcesEnabled(): bool
+    {
+        foreach (app(TgsConfiguration::class)->plugins as $plugin) {
+            if ($plugin->canvasAccess !== null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static function requireSharedSources(): void
+    {
+        if (! self::sharedSourcesEnabled()) {
+            throw new AuthorizationException;
+        }
+    }
+
     public static function authorizeCanvas(Canvas $canvas): void
     {
         Gate::authorize('tgs.access');
+        foreach (app(TgsConfiguration::class)->plugins as $plugin) {
+            if ($plugin->canvasAccess !== null && ($canvas->kind !== 'host'
+                || app(TgsHostRegistry::class)->isStaging((string) $canvas->host_type)
+                || ! ($plugin->canvasAccess)($canvas))) {
+                throw new AuthorizationException;
+            }
+        }
         if (($canvas->kind === 'named' && $canvas->key === TgsNamedCanvas::BlockLibrary->value)
             || ($canvas->kind === 'host' && app(TgsHostRegistry::class)->keyFor((string) $canvas->host_type) === 'collection')) {
             Gate::authorize('tgs.manageLibrary');

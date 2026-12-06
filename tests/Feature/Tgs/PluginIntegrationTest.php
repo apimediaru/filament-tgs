@@ -11,6 +11,7 @@ use ApiMedia\Tgs\Support\TgsHostRegistry;
 use ApiMedia\Tgs\Tests\TestCase;
 use ApiMedia\Tgs\TgsPlugin;
 use Filament\Panel;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +26,30 @@ use Workbench\App\Models\User;
 class PluginIntegrationTest extends TestCase
 {
     use RefreshDatabase;
+
+    #[Test]
+    public function isolated_canvases_reject_shared_placements_and_preserve_both_trees(): void
+    {
+        TgsPlugin::make()->isolatedCanvases(fn () => true)->register(Panel::make()->id('local'));
+        $source = TgsDemo::create(['name' => 'First'])->canvasDescriptor('content');
+        $target = TgsDemo::create(['name' => 'Second'])->canvasDescriptor('content');
+        $writer = app(CanvasPersistence::class);
+        $block = $writer->addBlock($source, $source->containerType, $source->containerId, 'content', 'content', []);
+        $own = $writer->addBlock($target, $target->containerType, $target->containerId, 'content', 'content', []);
+        foreach ([
+            fn () => $writer->insertReference($target, $target->containerType, $target->containerId, 'content', $block->id),
+            fn () => $writer->copyBlockInto($target, $target->containerType, $target->containerId, 'content', $block->id),
+            fn () => $writer->replaceTree($target, [['type' => 'tabs', 'data' => ['items' => [
+                ['type' => 'content', 'data' => ['id' => $block->id]],
+            ]]]]),
+        ] as $insert) {
+            $this->assertThrows($insert, AuthorizationException::class);
+        }
+        $this->assertDatabaseCount('tgs_block_placements', 2);
+        foreach ([[$source, $block], [$target, $own]] as [$host, $original]) {
+            $this->assertDatabaseHas('tgs_block_placements', ['container_id' => $host->containerId, 'block_id' => $original->id]);
+        }
+    }
 
     #[Test]
     public function authenticated_access_does_not_grant_dangerous_default_abilities(): void

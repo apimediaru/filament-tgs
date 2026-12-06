@@ -8,6 +8,7 @@ use ApiMedia\Tgs\Filament\Resources\CollectionResource\Pages\CreateCollection;
 use ApiMedia\Tgs\Filament\Resources\CollectionResource\Pages\EditCollection;
 use ApiMedia\Tgs\Filament\Resources\CollectionResource\Pages\ListCollections;
 use ApiMedia\Tgs\Models\Collection;
+use ApiMedia\Tgs\Support\TgsAuthorization;
 use ApiMedia\Tgs\Support\TgsModels;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -86,7 +87,7 @@ class CollectionResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return Gate::allows('tgs.access')
+        return TgsAuthorization::sharedSourcesEnabled() && Gate::allows('tgs.access')
             && Gate::allows('tgs.manageLibrary') && parent::canViewAny();
     }
 

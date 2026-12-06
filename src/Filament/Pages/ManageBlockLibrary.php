@@ -4,6 +4,7 @@ namespace ApiMedia\Tgs\Filament\Pages;
 
 use ApiMedia\Tgs\Enums\TgsNamedCanvas;
 use ApiMedia\Tgs\Filament\Clusters\Tgs;
+use ApiMedia\Tgs\Support\TgsAuthorization;
 use ApiMedia\Tgs\Support\TgsModels;
 use Filament\Pages\Page;
 use Illuminate\Contracts\Support\Htmlable;
@@ -35,7 +36,7 @@ class ManageBlockLibrary extends Page
      */
     public static function canAccess(): bool
     {
-        return Gate::allows('tgs.access')
+        return TgsAuthorization::sharedSourcesEnabled() && Gate::allows('tgs.access')
             && Gate::allows('tgs.manageLibrary');
     }
 

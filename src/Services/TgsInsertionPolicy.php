@@ -4,6 +4,7 @@ namespace ApiMedia\Tgs\Services;
 
 use ApiMedia\Tgs\Enums\TgsNamedCanvas;
 use ApiMedia\Tgs\Support\HostDescriptor;
+use ApiMedia\Tgs\Support\TgsAuthorization;
 use ApiMedia\Tgs\Support\TgsBlockRegistry;
 use ApiMedia\Tgs\Support\TgsHostRegistry;
 use ApiMedia\Tgs\Support\TgsModels;
@@ -54,6 +55,10 @@ final class TgsInsertionPolicy
 
     public function allowsDestination(string $type, string $containerType, string $containerId, string $slot, ?HostDescriptor $host = null): bool
     {
+        if (! TgsAuthorization::sharedSourcesEnabled() && ! $this->withinHost($host, $containerType, $containerId, $slot)) {
+            return false;
+        }
+
         $parent = $containerType === 'block' ? TgsModels::block()::find($containerId) : null;
         if ($containerType === 'block' && $parent === null) {
             return false;
@@ -62,6 +67,13 @@ final class TgsInsertionPolicy
         return $this->allowsStructure($type, $parent?->type, $slot)
             && ($this->registry->get($type)::allowedHosts() === null
                 || $this->allowsHosts($type, $this->destinationHosts($containerType, $containerId, $slot, $host)));
+    }
+
+    private function withinHost(?HostDescriptor $host, string $type, string $id, string $slot): bool
+    {
+        return $host !== null && ($type === 'block'
+            ? (bool) TgsModels::block()::find($id)?->belongsToHostOrIsOrphan($host)
+            : ($type === $host->containerType && $id === $host->containerId && $slot === $host->slot));
     }
 
     public function ensureDestination(string $type, string $containerType, string $containerId, string $slot, ?HostDescriptor $host = null): void
@@ -74,6 +86,12 @@ final class TgsInsertionPolicy
     /** Validate the entire prospective tree against destination roots, never source roots. */
     public function ensureSubtree(string $blockId, string $containerType, string $containerId, string $slot, ?HostDescriptor $host = null): void
     {
+        if (! TgsAuthorization::sharedSourcesEnabled()
+            && (! $this->withinHost($host, $containerType, $containerId, $slot)
+                || ! TgsModels::block()::find($blockId)?->belongsToHostOrIsOrphan($host))) {
+            $this->refuse();
+        }
+
         $parent = $containerType === 'block' ? TgsModels::block()::find($containerId) : null;
         if ($containerType === 'block' && $parent === null) {
             $this->refuse();

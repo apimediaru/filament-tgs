@@ -6,6 +6,7 @@ use ApiMedia\Tgs\Database\Factories\BlockFactory;
 use ApiMedia\Tgs\Enums\BlockLockMode;
 use ApiMedia\Tgs\Models\Concerns\HasContentMediaUploads;
 use ApiMedia\Tgs\Support\HostDescriptor;
+use ApiMedia\Tgs\Support\TgsAuthorization;
 use ApiMedia\Tgs\Support\TgsModels;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -188,7 +189,7 @@ class Block extends Model implements HasMedia
 
     public function belongsToHostOrIsOrphan(HostDescriptor $host): bool
     {
-        return $this->owner_container_type === 'orphan'
+        return ($this->owner_container_type === 'orphan' && TgsAuthorization::sharedSourcesEnabled())
             || ($this->owner_container_type === $host->containerType && $this->owner_container_id === $host->containerId);
     }
 }

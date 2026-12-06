@@ -38,6 +38,7 @@
     $toolbarVisibility = $depth === 0 ? '' : 'opacity-60 group-hover/node:opacity-100 transition-opacity';
     $lock = $this->lockState($node['id']);
     $canManageLocks = $this->canManageLocks();
+    $sharedSources = \ApiMedia\Tgs\Support\TgsAuthorization::sharedSourcesEnabled();
     $isLibraryHost = $this->isLibraryHost();
 @endphp
 <div
@@ -418,6 +419,7 @@
                         unlike every other entry in this menu. Placed right after Duplicate —
                         both create a reusable artifact from this block, just with a different
                         destination (same page vs. anywhere else via a pasted id). --}}
+                        @if ($sharedSources)
                         <button
                             type="button"
                             data-testid="copy-token"
@@ -434,6 +436,7 @@
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 shrink-0"><path fill-rule="evenodd" d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.366A2.52 2.52 0 0113 4.5z" clip-rule="evenodd" /></svg>
                             {{ __('tgs::filament.tgs.actions.copy_token.label') }}
                         </button>
+                        @endif
 
                         {{-- Detach (Task 3, 2a-1): only meaningful on a foreign block — turns
                         the reference into an owned clone in-place. Restricted to the
@@ -465,7 +468,7 @@
                         canvas is untouched, no reference is created. Also hidden outright when
                         the mounted canvas IS the library itself ($isLibraryHost) — a block here
                         is already in the library, "add to library" would just self-copy it. --}}
-                        @unless ($isForeign || $isLibraryHost || $readonly)
+                        @unless (! $sharedSources || $isForeign || $isLibraryHost || $readonly)
                             <div class="my-1 border-t border-gray-100 dark:border-gray-700"></div>
 
                             @if ($lock['lockedForUser'])

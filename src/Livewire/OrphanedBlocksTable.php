@@ -10,6 +10,7 @@ use ApiMedia\Tgs\Services\CanvasPersistence;
 use ApiMedia\Tgs\Services\HostLabelResolver;
 use ApiMedia\Tgs\Support\BlockEditData;
 use ApiMedia\Tgs\Support\HostDescriptor;
+use ApiMedia\Tgs\Support\TgsAuthorization;
 use ApiMedia\Tgs\Support\TgsBlock;
 use ApiMedia\Tgs\Support\TgsModels;
 use Filament\Actions\Action;
@@ -53,6 +54,7 @@ class OrphanedBlocksTable extends Component implements HasActions, HasSchemas
 
     public function mount(): void
     {
+        TgsAuthorization::requireSharedSources();
         Gate::authorize('tgs.access');
         Gate::authorize('tgs.manageLibrary');
     }

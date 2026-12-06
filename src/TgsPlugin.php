@@ -5,6 +5,7 @@ namespace ApiMedia\Tgs;
 use ApiMedia\Tgs\Filament\Pages\ManageBlockLibrary;
 use ApiMedia\Tgs\Filament\Pages\ManageOrphanedBlocks;
 use ApiMedia\Tgs\Filament\Resources\CollectionResource;
+use ApiMedia\Tgs\Models\Canvas;
 use ApiMedia\Tgs\Support\BlockVersionDiffer;
 use ApiMedia\Tgs\Support\Contracts\SiteCacheInvalidator;
 use ApiMedia\Tgs\Support\TgsAuthorization;
@@ -34,6 +35,17 @@ final class TgsPlugin implements Plugin
     public array $hiddenCategories = [];
 
     public ?Closure $conversions = null;
+
+    /** @var (Closure(Canvas): bool)|null */
+    public ?Closure $canvasAccess = null;
+
+    /** Restrict the editor to owned blocks and check the host record on every request. */
+    public function isolatedCanvases(Closure $authorize): self
+    {
+        $this->canvasAccess = $authorize;
+
+        return $this;
+    }
 
     public array $permissionMap = [];
 
@@ -125,10 +137,13 @@ final class TgsPlugin implements Plugin
     {
         app(TgsConfiguration::class)->register($panel->getId(), $this);
         TgsAuthorization::permissions($this->permissionMap);
+        $panel->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): string => '<style>'.app(BlockVersionDiffer::class)->styleSheet().'</style>');
+        if ($this->canvasAccess !== null) {
+            return;
+        }
         $panel->discoverClusters(in: __DIR__.'/Filament/Clusters', for: __NAMESPACE__.'\\Filament\\Clusters')
             ->resources([CollectionResource::class])
-            ->pages([ManageBlockLibrary::class, ManageOrphanedBlocks::class])
-            ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): string => '<style>'.app(BlockVersionDiffer::class)->styleSheet().'</style>');
+            ->pages([ManageBlockLibrary::class, ManageOrphanedBlocks::class]);
     }
 
     public function boot(Panel $panel): void {}
