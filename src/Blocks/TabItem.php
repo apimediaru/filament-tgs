@@ -26,6 +26,13 @@ class TabItem extends TgsBlock
         return BlockSpec::for(static::class, ['title' => $title], slots: [self::CONTENT => array_values($content)]);
     }
 
+    public function generationFields(): array
+    {
+        return [
+            'title' => ['description' => 'Название вкладки обычным текстом.'],
+        ];
+    }
+
     public function getBlockLabel(): string|Htmlable|Closure|null
     {
         return __('tgs::filament.tgs.blocks.tab_item.label');

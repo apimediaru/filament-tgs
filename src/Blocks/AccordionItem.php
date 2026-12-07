@@ -19,6 +19,13 @@ class AccordionItem extends TgsBlock
         return ContentBlockType::AccordionItem;
     }
 
+    public function generationFields(): array
+    {
+        return [
+            'title' => ['description' => 'Заголовок пункта аккордеона обычным текстом.'],
+        ];
+    }
+
     public function getBlockLabel(): string|Htmlable|Closure|null
     {
         return __('tgs::filament.tgs.blocks.accordion_item.label');

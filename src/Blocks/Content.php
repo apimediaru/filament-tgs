@@ -33,6 +33,13 @@ class Content extends TgsBlock
         );
     }
 
+    public function generationFields(): array
+    {
+        return [
+            'content' => ['description' => 'Текст в Markdown без H1 и HTML. На верхнем уровне используйте H2/H3. В контейнере предпочтителен текст без заголовков, при необходимости используйте H3.'],
+        ];
+    }
+
     public function getBlockLabel(): string|Htmlable|Closure|null
     {
         return __('tgs::filament.tgs.blocks.content.fields.content.label');

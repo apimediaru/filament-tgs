@@ -38,6 +38,15 @@ class Picture extends TgsBlock
         return BlockSpec::for(static::class, ['alt' => $alt], files: $image === null ? [] : [$image]);
     }
 
+    public function generationFields(): array
+    {
+        return [
+            'image_prompt' => ['description' => 'Опишите сцену для генерации иллюстрации словами.'],
+            'alt' => ['description' => 'Краткое текстовое описание изображения.', 'nullable' => true],
+            'caption' => ['description' => 'Видимая подпись под изображением.', 'nullable' => true],
+        ];
+    }
+
     public function getBlockLabel(): string|Htmlable|Closure|null
     {
         return __('tgs::filament.tgs.blocks.picture.label');

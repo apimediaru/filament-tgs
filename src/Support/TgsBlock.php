@@ -66,6 +66,17 @@ abstract class TgsBlock
         return $this->icon instanceof Closure ? ($this->icon)() : $this->icon;
     }
 
+    /**
+     * Text inputs a model may author. A block can request generation-only input
+     * (e.g. an image prompt). Its delivery fields are still defined by dataClass().
+     *
+     * @return array<string, array{description: string, nullable?: bool}>
+     */
+    public function generationFields(): array
+    {
+        return [];
+    }
+
     /** Own editable data fields; sites override this together with dataClass().
      * @return list<mixed>
      */
