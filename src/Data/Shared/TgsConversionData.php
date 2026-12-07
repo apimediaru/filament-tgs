@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ApiMedia\Tgs\Data\Shared;
 
+use ApiMedia\Tgs\Data\Attributes\TgsJsonSchema;
 use ApiMedia\Tgs\Support\TgsMedia;
 use Spatie\LaravelData\Data;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -13,6 +14,7 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 class TgsConversionData extends Data
 {
     public function __construct(
+        #[TgsJsonSchema(format: 'uri', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\s]+[^\s]*$')]
         public ?string $url,
         public ?int $width,
         public ?int $height,

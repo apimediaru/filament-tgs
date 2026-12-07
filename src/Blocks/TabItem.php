@@ -2,6 +2,7 @@
 
 namespace ApiMedia\Tgs\Blocks;
 
+use ApiMedia\Tgs\Data\Shared\TabItemData;
 use ApiMedia\Tgs\Enums\ContentBlockType;
 use ApiMedia\Tgs\Support\BlockSpec;
 use ApiMedia\Tgs\Support\TgsBlock;
@@ -19,6 +20,11 @@ class TabItem extends TgsBlock
     public static function blockType(): ContentBlockType
     {
         return ContentBlockType::TabItem;
+    }
+
+    public static function deliveryDataClass(): string
+    {
+        return TabItemData::class;
     }
 
     public static function blockSpec(string $title, BlockSpec ...$content): BlockSpec

@@ -104,6 +104,7 @@ class TgsServiceProvider extends PackageServiceProvider
             $this->commands([
                 Console\Commands\CheckTgsBlocksCommand::class,
                 Console\Commands\GenerateTgsBlockUnionCommand::class,
+                Console\Commands\GenerateTgsJsonSchemaCommand::class,
                 Console\Commands\GcBlockTrashCommand::class,
                 Console\Commands\GcOrphanedEmbeddedCanvasesCommand::class,
                 Console\Commands\SyncCanvasesCommand::class,

@@ -2,6 +2,7 @@
 
 namespace ApiMedia\Tgs\Blocks;
 
+use ApiMedia\Tgs\Data\Shared\AccordionItemData;
 use ApiMedia\Tgs\Enums\ContentBlockType;
 use ApiMedia\Tgs\Support\TgsBlock;
 use ApiMedia\Tgs\Support\TgsCategory;
@@ -17,6 +18,11 @@ class AccordionItem extends TgsBlock
     public static function blockType(): ContentBlockType
     {
         return ContentBlockType::AccordionItem;
+    }
+
+    public static function deliveryDataClass(): string
+    {
+        return AccordionItemData::class;
     }
 
     public function generationFields(): array

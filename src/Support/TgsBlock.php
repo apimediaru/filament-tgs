@@ -46,6 +46,12 @@ abstract class TgsBlock
         return null;
     }
 
+    /** @return class-string|null DTO serialized for delivery, including inline child-only DTOs. */
+    public static function deliveryDataClass(): ?string
+    {
+        return static::dataClass();
+    }
+
     public static function make(?string $name = null): static
     {
         return new static;
