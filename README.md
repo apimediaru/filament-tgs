@@ -6,25 +6,44 @@ Namespace `ApiMedia\Tgs`. Вывод — типизированный JSON; фр
 
 ## Установка в Laravel / Filament
 
-В приложении уже должна быть установлена панель Filament 5. Если её ещё нет:
+Если в приложении ещё нет панели Filament 5, установите её следующими командами.
 
 ```bash
 composer require filament/filament:'^5.0'
 php artisan filament:install --panels
+```
+
+Установите пакет ТГС через Composer.
+
+```bash
 composer require apimediaru/filament-tgs:'^0.1' -W
+```
+
+Для локальной настройки опубликуйте конфиг.
+
+```bash
 php artisan vendor:publish --tag=tgs-config
+```
+
+Если приложение ещё не управляет таблицей `media`, опубликуйте миграцию Media Library.
+
+```bash
 php artisan vendor:publish --provider='Spatie\MediaLibrary\MediaLibraryServiceProvider' --tag=medialibrary-migrations
+```
+
+Выполните миграции и подготовьте публичные файлы.
+
+```bash
 php artisan migrate
 php artisan storage:link
 php artisan filament:assets
 ```
 
-Миграции Media Library публикуйте только если таблица `media` ещё не принадлежит
-вашему приложению. ТГС создаёт восемь собственных `tgs_*` таблиц. Provider пакета
+ТГС создаёт восемь собственных `tgs_*` таблиц. Provider пакета
 обнаруживается Composer автоматически. Настройте доступный файловый диск и обработчик
 очереди, если используете асинхронные конверсии.
 
-В методе `panel()` вашего `PanelProvider`:
+В методе `panel()` провайдера выбранной панели зарегистрируйте плагин и хосты.
 
 ```php
 use ApiMedia\Tgs\TgsPlugin;
@@ -122,6 +141,334 @@ public static function form(Schema $schema): Schema
 `Canvas::claim($ids, $ownerKey, $cacheKeys)` в одной транзакции со своими данными.
 Поле само не знает полного списка и не делает клейм автоматически. У канваса один
 владелец; чужой клейм отклоняется атомарно. Освобождение даёт 24 часа до очистки.
+
+### Восстановление формы создания
+
+При повторном открытии того же `?draft=…` в той же сессии `HandlesProvisionalCreate`
+восстанавливает канвасы и введённые значения обычных полей. Текст отправляется после
+паузы при вводе. Списки и переключатели сохраняются при изменении. При обновлении
+страницы вернётся последнее значение, которое сервер успел сохранить. Временные
+файлы из обычных полей нужно выбрать заново. Уже сохранённые файлы внутри блоков
+восстанавливаются вместе с блоками.
+
+Форма использует серверную сессию для доступа к черновику и постоянный кэш Laravel
+для значений его полей. Каждый черновик хранится под своим ключом. «Отмена» возвращает
+в список. Прежний адрес позволяет продолжить работу до очистки черновика. Ошибка
+сохранения оставляет черновик доступным. После успешного «Создать» действуют обычные
+правила видимости записи, а «Создать ещё» открывает чистую форму.
+
+## Фабрики и сидеры
+
+Добавьте трейт `HasTgsContent` в Laravel-фабрику модели, у которой есть ТГС-канвасы.
+Например, внутри существующего класса `ArticleFactory`:
+
+```php
+use \ApiMedia\Tgs\Database\Factories\Concerns\HasTgsContent;
+```
+
+Фабрика заполняет только канвасы, указанные в `withTgs()`. В примере модель объявляет
+группы `content` и `summary` в `canvasGroups()`.
+
+```php
+use ApiMedia\Tgs\Blocks\Content;
+use ApiMedia\Tgs\Blocks\DoubleColumn;
+use ApiMedia\Tgs\Blocks\Gallery;
+use ApiMedia\Tgs\Blocks\Picture;
+use ApiMedia\Tgs\Blocks\TabItem;
+use ApiMedia\Tgs\Blocks\Tabs;
+use ApiMedia\Tgs\Support\BlockSpec;
+use App\Models\Article;
+use App\Tgs\Blocks\Banner;
+
+$articles = Article::factory()
+    ->count(5)
+    ->withTgs('summary', Content::blockSpec('<p>Кратко</p>'))
+    ->withTgs('content',
+        Content::blockSpec()->count(2),
+        Picture::blockSpec(image: $firstImagePath, alt: 'Обложка'),
+        BlockSpec::for(Banner::class, data: ['title' => 'Летняя акция']),
+        Tabs::blockSpec(TabItem::blockSpec('Обзор', DoubleColumn::blockSpec(
+            left: Content::blockSpec('<p>Слева</p>'),
+            right: Gallery::blockSpec($firstImagePath, $secondImagePath),
+        ))),
+    )
+    ->withTgs('content', Content::blockSpec('<p>В конце</p>'))
+    ->create();
+```
+
+`withTgs()` принимает рецепты блоков (`BlockSpec`). У `Picture::blockSpec()` есть
+именованные параметры изображения. У зарегистрированного баннера в примере своего
+метода нет. `BlockSpec::for(Banner::class, …)` берёт ключ из `Banner::blockKey()`.
+Когда известен только строковый ключ, используйте `BlockSpec::of($key, data: $data)`.
+Обе формы принимают данные, дочерние рецепты в `slots` и пути к файлам в `files`.
+
+Из встроенных методов только `Content::blockSpec()` без HTML подставляет абзац Faker.
+Он генерируется при `create()` отдельно для каждого блока каждой статьи, включая
+повторы через `count()`. Переданный HTML используется как есть. У `for()` и `of()`
+массив `data` содержит готовые значения. Для генерации при создании передайте
+замыкание, например `BlockSpec::for(Banner::class, data: fn () => ['title' => fake()->sentence()])`.
+
+Второй `withTgs('content', ...)` добавляет блоки в конец списка для этой статьи.
+`withTgs('content')` и `Content::blockSpec()->count(0)` пропускают заполнение.
+`make()` работает как обычная фабрика Laravel и откладывает весь рецепт ТГС до `create()`.
+
+Пакет сверяет ключи групп с моделью, а типы и дочерние слоты с текущими дескрипторами.
+Неизвестный тип, скрытый блок, опечатка в слоте или запрет на размещение дают ошибку
+до сохранения дерева. Используйте соединение Laravel по умолчанию для модели и таблиц ТГС.
+
+Фабрика сохраняет статью, её блоки и медиа в одной транзакции БД. При откате
+пакет убирает файлы, которые успел записать для этой статьи, и сохраняет исходные
+файлы. Уже созданные статьи из той же пачки остаются. Внешняя транзакция Laravel
+может откатить их вместе. Исключение из обработчика после коммита сохраняет
+и записи, и их файлы.
+
+### Рецепт для блока приложения
+
+Если для баннера удобнее именованные параметры, добавьте `blockSpec()` в его дескриптор.
+Если у родителя нет `blockSpec()`, имена и типы параметров выбирает автор блока.
+В примере баннер наследует `TgsBlock` и уже имеет поле изображения с привязкой по UUID.
+
+```php
+use ApiMedia\Tgs\Support\BlockSpec;
+use App\Enums\BannerAppearance;
+
+public static function blockSpec(
+    string $title,
+    ?string $image = null,
+    BannerAppearance $appearance = BannerAppearance::Calm,
+): BlockSpec {
+    return BlockSpec::for(
+        static::class,
+        ['title' => $title, 'appearance' => $appearance->value],
+        files: $image === null ? [] : [$image],
+    );
+}
+
+public static function contentMediaDisk(): ?string
+{
+    return 'public';
+}
+```
+
+В загрузчике используйте `->disk(static::contentMediaDisk())->visibility('public')`.
+Этот же диск применяет фабрика. Без явного диска фабрика использует настройки
+коллекции и Spatie Media Library. Для блока с медиа пакет создаёт один `data.uuid`.
+Все файлы галереи с таким UUID принадлежат одному полю и сохраняются в заданном
+порядке. Передавайте пути к локальным файлам, доступным внутри контейнера.
+См. [форму Picture](src/Blocks/Picture.php) и [чтение изображения](src/Data/Blocks/PictureData.php).
+
+Для своего блока с полем JavaScript можно тем же способом вернуть
+`BlockSpec::for(static::class, data: ['count' => $initial])` из `Counter::blockSpec(int $initial = 0)`.
+
+### Обновление наследников встроенных блоков с v0.1.6
+
+Если ваш класс переопределял встроенный `seed()`, переименуйте и метод, и его вызовы
+в `blockSpec()`, чтобы фабрика продолжила использовать ваш рецепт.
+
+Проверьте также наследников, у которых уже был свой `blockSpec()`. PHP проверяет
+совместимость с родительским методом при загрузке класса. Например, `SitePicture extends Picture`
+наследует `blockSpec(?string $image = null, ?string $alt = null): BlockSpec`.
+При переопределении можно добавить необязательный параметр после этих двух.
+Сохраните имена `image` и `alt`, чтобы существующие именованные вызовы работали.
+
+Если прежний рецепт имел сигнатуру `blockSpec(string $caption): BlockSpec`,
+дайте ему отдельное имя, например `captioned(string $caption): BlockSpec`,
+и обновите вызовы на `SitePicture::captioned(caption: 'Подпись')`.
+Тогда `SitePicture::blockSpec(image: $path, alt: 'Обложка')` продолжит вызывать рецепт `Picture`.
+
+### Импорт готового дерева
+
+В этом примере `Article` — модель приложения с двумя группами из `canvasGroups()`,
+`['content', 'summary']`. Основной текст идёт первым, поскольку `getContent()`
+без аргумента читает первую группу. Используйте ключи, объявленные вашей моделью.
+Обычный `Article::factory()->create()` создаёт оба канваса пустыми. Для заполнения
+одного канваса вызовите только соответствующий `replaceTree()`.
+
+```php
+use ApiMedia\Tgs\Database\Factories\BlockFactory;
+use ApiMedia\Tgs\Models\Block;
+use ApiMedia\Tgs\Services\CanvasPersistence;
+use ApiMedia\Tgs\Support\BlockTree;
+use ApiMedia\Tgs\Support\TabsBuilder;
+use App\Enums\BannerAppearance;
+use App\Models\Article;
+use App\Tgs\Blocks\Banner;
+use Illuminate\Support\Facades\DB;
+
+$article = DB::transaction(function (): Article {
+    $article = Article::factory()->create();
+    $writer = app(CanvasPersistence::class);
+    $node = static fn (Block $block): array => [
+        'type' => $block->type,
+        'data' => ['id' => $block->id] + $block->data,
+    ];
+
+    $summary = BlockFactory::new()->content(['content' => '<p>Кратко</p>'])->make();
+    $writer->replaceTree($article->canvasDescriptor('summary'), [$node($summary)]);
+
+    $main = BlockTree::make()->tabs(fn (TabsBuilder $tabs) => $tabs
+        ->tabItem('Обзор', fn (BlockTree $tab) => $tab->doubleColumn(
+            fn (BlockTree $left) => $left->content('<p>Слева</p>'),
+            fn (BlockTree $right) => $right->content('<p>Справа</p>'),
+        ))
+        ->tabItem('Детали', fn (BlockTree $tab) => $tab->content('<p>Подробности</p>')));
+
+    // Banner зарегистрирован приложением через TgsPlugin::blocks([Banner::class]).
+    $banner = BlockFactory::new()->state([
+        'type' => Banner::blockKey(),
+        'data' => [
+            'title' => 'Летняя акция',
+            'description' => 'Товары из сезонной подборки.',
+            'link' => 'https://example.com/sale',
+            'appearance' => BannerAppearance::Accent->value,
+        ],
+    ])->make();
+
+    $writer->replaceTree($article->canvasDescriptor('content'), [
+        ...$main->toArray(),
+        $node($banner),
+    ]);
+
+    return $article;
+});
+```
+
+`Banner` и `BannerAppearance` в примере принадлежат приложению-стартеру. Для своего
+блока передайте ключ его дескриптора и данные по схеме этого блока. Регистрация нужна
+для чтения через DTO сайта. Доверенный `replaceTree()` принимает и старые снимки
+с неизвестными ключами. Они читаются как нераспознанные блоки.
+
+`BlockFactory::make()` собирает блок в памяти. С `count(3)` он вернёт коллекцию,
+из которой можно собрать три узла тем же преобразованием `$node`. Для каждого нового
+канваса создавайте блоки и дерево заново. Если достаточно встроенных блоков, можно
+вызвать `$main->persistTo($article, 'content')`, который сам передаёт снимок в
+`replaceTree()`. Пустое дерево `persistTo()` отклоняет. Явный `replaceTree($descriptor, [])`
+очищает размещения целевого канваса.
+
+`getContent('summary')` отдаёт список с текстовым блоком. В `getContent('content')`
+вкладки раскрываются в `items`, а текст внутри колонок — в `left` и `right`.
+Добавьте эти поля в DTO статьи, если оба канваса должны быть доступны в API.
+Транзакция вокруг создания статьи и обоих вызовов отменяет все записи в БД при сбое.
+
+Сокращённый JSON с обоими канвасами:
+
+```json
+{
+  "summary": [{"type": "content", "content": "<p>Кратко</p>"}],
+  "content": [
+    {"type": "tabs", "items": [
+      {"title": "Обзор", "content": [{"type": "double_column",
+        "left": [{"type": "content", "content": "<p>Слева</p>"}],
+        "right": [{"type": "content", "content": "<p>Справа</p>"}]}]},
+      {"title": "Детали", "content": [{"type": "content", "content": "<p>Подробности</p>"}]}
+    ]},
+    {"type": "site_banner", "title": "Летняя акция", "appearance": "accent"}
+  ]
+}
+```
+
+### Ручное прикрепление медиа после импорта
+
+Если Banner сайта содержит изображение, добавьте в его схему
+`static::mediaUuidHiddenField()` и настройте загрузчик для этого поля по образцу
+[Picture](src/Blocks/Picture.php). Для изображения, доступного посетителям сайта,
+явно задайте `->disk('public')->visibility('public')`. Загрузчик использует
+уже созданную запись блока. Свойство медиа `custom_properties.uuid` связывает
+прикреплённый файл с `data.uuid` блока.
+
+Фабрика статьи может выполнить такое прикрепление в `afterCreating()`.
+Заранее задайте ID блока и UUID поля, чтобы найти запись после импорта:
+
+```php
+use ApiMedia\Tgs\Services\CanvasPersistence;
+use ApiMedia\Tgs\Support\TgsModels;
+use App\Models\Article;
+use App\Tgs\Blocks\Banner;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+// $bannerData — поля Banner сайта, а $imagePath — путь к файлу в app-контейнере.
+$factory = Article::factory()->afterCreating(
+    function (Article $article) use ($bannerData, $imagePath): void {
+        $id = (string) Str::ulid();
+        $uuid = (string) Str::uuid();
+
+        app(CanvasPersistence::class)->replaceTree($article->canvasDescriptor('content'), [
+            ['type' => Banner::blockKey(), 'data' => ['id' => $id, 'uuid' => $uuid] + $bannerData],
+        ]);
+
+        $block = TgsModels::block()::query()->findOrFail($id);
+        $block->addMedia($imagePath)
+            ->preservingOriginal()
+            ->withCustomProperties(['uuid' => $uuid])
+            ->toMediaCollection($block::getContentMediaCollectionName(), 'public');
+    },
+);
+
+$article = DB::transaction(fn () => $factory->create());
+```
+
+В `BannerData::fromStored()` найдите запись блока по сохранённому `id` и медиа через
+`$block->contentMediaWithUuid($uuid)->first()`. Передайте найденный файл в
+`TgsImageData::fromMedia()`. Транзакция откатывает строки БД. Уже записанным файлам
+при сбое может понадобиться отдельная очистка.
+
+## Кэш публичной выдачи
+
+Сайт выбирает кэшируемые ответы, TTL и ключи. ТГС находит все затронутые хосты,
+включая вложенные и переиспользованные блоки и их медиа. Хост-модель объявляет
+ключи через `InvalidatesCache`, именованный канвас использует
+`tgs.named_canvas_cache_keys`, встроенный получает ключи из `Canvas::claim()`.
+
+Если сайт использует стандартный кэш Laravel, достаточно обычного `TgsPlugin::make()`
+с существующей регистрацией хостов. Пакет запоминает ключи до удаления хоста,
+добавляет финальные ключи сохранившегося хоста и сбрасывает их после commit.
+Rollback отбрасывает вызов. Прямое событие вне транзакции обрабатывается сразу.
+
+Поэкземплярный `delete()` канваса или модели с `HasCanvases` выполняет каскад
+и удаляет строку в одной транзакции на общем соединении ТГС. Внешняя транзакция
+откладывает сброс до своего commit. Отказ модельного события откатывает
+изменения в БД и отменяет отложенный сброс.
+Используйте удаление с включёнными модельными событиями для админки, pruning
+и других путей удаления. `deleteQuietly()` и массовое удаление через query
+builder обходят этот каскад. Чтение с новым снимком после сброса на основной
+БД видит результат commit. Если сайт пишет в кэш данные, прочитанные
+до commit, согласование с такой отложенной записью остаётся за сайтом.
+
+Для выдачи, которую сайт кэширует в отдельно выбранном хранилище Redis, можно
+подключить свой обработчик через `TgsPlugin::make()->siteCache(SiteCache::class)`:
+
+```php
+namespace App\Tgs;
+
+use ApiMedia\Tgs\Support\Contracts\SiteCacheInvalidator;
+use ApiMedia\Tgs\Support\HostDescriptor;
+use Illuminate\Support\Facades\Cache;
+
+final class SiteCache implements SiteCacheInvalidator
+{
+    public function invalidate(HostDescriptor $host, array $keys): void
+    {
+        $cache = Cache::store('redis');
+        foreach ($keys as $key) {
+            $cache->forget($key);
+        }
+    }
+}
+```
+
+Добавьте `->siteCache(SiteCache::class)` к существующей регистрации плагина.
+Способ сброса действует на всё приложение, включая API, CLI и воркеры конверсии.
+Панели без явной настройки наследуют общий выбор, разные явные настройки дают
+ошибку при загрузке. Обработчик получает непустой список уникальных ключей на
+одно событие хоста. Разные события могут содержать один и тот же ключ.
+
+Для сайта без публичного кэша используйте `->siteCache(false)`. Во всех режимах
+синхронный сигнал `TgsContentChanged` сохраняется. Стандартный обработчик
+отправляет `TgsCacheInvalidated` после каждого вызова `forget`. Свой обработчик
+сам отправляет уведомление при необходимости, например после завершения задачи
+очистки CDN. В режиме отключения события сброса нет. Сбор метаданных медиа и
+внутренние кэши ТГС работают независимо от этого выбора.
 
 ## Новый блок
 
@@ -586,6 +933,26 @@ Callback **заменяет** набор стандартных конверси
 поля `original/tiny/thumb/medium/large` сохранены. Для production можно использовать
 очередь вместо `nonQueued()`. Конверсии других моделей сайта не меняются.
 
+### Проверка в Docker
+
+1. В PHP-контейнере приложения запустите `composer check-platform-reqs` и `php --ri gd`.
+   Для настройки `IMAGE_DRIVER=gd` нужен GD с поддержкой формата загружаемого файла.
+   Spatie Media Library также требует `exif` и `fileinfo`. Версию PHP определяет lock
+   сайта. Например, стартер с Spatie Image 3.9.9 использует PHP 8.4.
+2. На локальном стенде задайте `QUEUE_CONVERSIONS_BY_DEFAULT=false` и перезагрузите
+   конфигурацию приложения. Если используется Octane, перезапустите его воркеры.
+   Для публичного локального диска настройте `APP_URL` и раздачу `/storage`
+   через `php artisan storage:link` или alias веб-сервера.
+3. Загрузите новое изображение на блок со стандартными конверсиями. Получите JSON блока
+   из API. `image.conversions` должен содержать `original`, `tiny`, `thumb`, `medium`
+   и `large`. Откройте каждый URL и сверьте `width` и `height` с результатом
+   `getimagesize()` скачанного файла.
+
+При включённой очереди новые конверсии появляются после выполнения задачи. Запустите
+воркер на тех же соединении и очереди, которые указаны в настройках Media Library.
+У воркера должен быть доступ к дискам и выбранному PHP-драйверу. Для закрытого диска
+используйте подписанный URL. Обычная ссылка на него может вернуть HTTP 403.
+
 ## Права
 
 В `boot()` провайдера приложения, где `User` — ваша модель пользователя:
@@ -636,6 +1003,21 @@ php artisan tgs:check
 
 Union `ApiMedia.Tgs.Data.Block` записывается в `resources/types/tgs-blocks.d.ts`.
 Генерируйте оба файла после изменения DTO или набора зарегистрированных блоков.
+
+`KnownBlock` содержит типы из того же реестра. Полный `Block` включает также
+нераспознанный блок с исходным `type` и полем `data` в форме объекта или списка.
+Даже известный `type` может иметь несовместимые данные, поэтому перед чтением
+поля проверьте его наличие:
+
+```ts
+function readText(block: ApiMedia.Tgs.Data.Block): string | null {
+  if (block.type === 'content' && 'content' in block) return block.content;
+  if (block.type === 'site_banner' && 'title' in block) return block.title;
+  return null;
+}
+```
+
+Вторая ветка относится к сайту, который зарегистрировал Banner стартера.
 
 ## Очистка и существующая схема
 
@@ -760,3 +1142,13 @@ php artisan view:cache
 Обновление Composer не обновляет опубликованные копии: сравнивайте используемые
 файлы с новой версией пакета вручную. Не запускайте publish с `--force`, если нужно
 сохранить локальные изменения. Лучше оставить только действительно изменённые файлы.
+
+## Руководство заказчика в админке
+
+Пакет поставляет главы ru/en в `resources/docs/` и объявляет их в composer.json.
+Для отображения установите `apimediaru/filament-documentation` и подключите
+`DocumentationPlugin::make()` к своей панели. Руководство ТГС обнаруживается
+автоматически в общем разделе документации панели.
+
+ТГС работает самостоятельно при отсутствии просмотрщика. Главы соответствуют
+установленному релизу пакета и обновляются вместе с ним.

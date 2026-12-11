@@ -5,6 +5,30 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+### Added
+
+- Build factory recipes from a descriptor class with `BlockSpec::for($blockClass, …)`.
+  Use `BlockSpec::of($key, …)` when the type is known by its string key.
+- Russian and English customer guides bundled in `resources/docs`, discovered
+  through Composer metadata by `apimediaru/filament-documentation`.
+
+### Changed
+
+- **Breaking for v0.1.6 factory users.** Replace `::seed(…)` with `::blockSpec(…)`
+  on Content, Picture, Gallery, Tabs, TabItem and DoubleColumn. The arguments stay
+  the same. The old method names have been removed. Migrate subclass overrides and their callers.
+  Before upgrading, check subclasses that already define `blockSpec()`. PHP rejects
+  incompatible overrides when loading the class. Use a compatible signature and keep
+  the parent parameter names for named calls, or rename the custom recipe and update its callers.
+
+## [0.1.3] - 2026-11-17
+
+### Fixed
+
+- Keep the provisional record attached when Filament rebuilds a create form.
+- Save and create another opens a blank draft at a fresh URL. Replacing the
+  history entry lets Cancel return to the previous page.
+
 ## [0.1.2] - 2026-11-17
 
 ### Added
@@ -65,5 +89,6 @@ breaking changes; patch releases preserve the public API.
 - Demo seeding preserves existing edited content and account passwords.
 - Collection and lock action labels respect the active locale.
 
-[Unreleased]: https://github.com/apimediaru/filament-tgs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/apimediaru/filament-tgs/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/apimediaru/filament-tgs/compare/v0.1.2...v0.1.3
 [0.1.0]: https://github.com/apimediaru/filament-tgs/releases/tag/v0.1.0
