@@ -25,6 +25,13 @@ class Collapse extends TgsBlock
         return ContentBlockType::Collapse;
     }
 
+    public function generationFields(): array
+    {
+        return [
+            'title' => ['description' => 'Короткий заголовок сворачиваемого раздела обычным текстом.'],
+        ];
+    }
+
     public function getBlockLabel(): string|Htmlable|Closure|null
     {
         return __('tgs::filament.tgs.blocks.collapse.label');

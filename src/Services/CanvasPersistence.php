@@ -12,9 +12,11 @@ use ApiMedia\Tgs\Models\BlockDeletion;
 use ApiMedia\Tgs\Models\BlockPlacement;
 use ApiMedia\Tgs\Models\Canvas;
 use ApiMedia\Tgs\Support\HostDescriptor;
+use ApiMedia\Tgs\Support\TgsAuthorization;
 use ApiMedia\Tgs\Support\TgsBlock;
 use ApiMedia\Tgs\Support\TgsModels;
 use ExileOfAranei\ListOrdering\Support\GroupKey;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -135,11 +137,13 @@ class CanvasPersistence
     public function replaceTree(HostDescriptor $host, array $tree): void
     {
         DB::transaction(function () use ($host, $tree): void {
-            $this->adoptSnapshotOrphans($host, $tree);
+            if (TgsAuthorization::sharedSourcesEnabled()) {
+                $this->adoptSnapshotOrphans($host, $tree);
+            }
             $this->clearSnapshotPlacements($host);
             $changed = [];
             $this->writeSnapshotSlot($host, $host->containerType, $host->containerId, $host->slot, $tree, $changed);
-            $this->signalChanged($host, $changed);
+            $this->signalChanged($host, array_values($changed));
         });
     }
 
@@ -219,7 +223,7 @@ class CanvasPersistence
 
     /**
      * @param  array<int, mixed>  $tree
-     * @param  list<string>  $changed
+     * @param  array<string, string>  $changed
      */
     private function writeSnapshotSlot(HostDescriptor $host, string $type, string $id, string $slot, array $tree, array &$changed): void
     {
@@ -232,6 +236,11 @@ class CanvasPersistence
             $block = TgsModels::block()::find($blockId);
             $owned = $block === null || $block->owner_container_type === 'orphan'
                 || ($block->owner_container_type === $host->containerType && $block->owner_container_id === $host->containerId);
+            if (! TgsAuthorization::sharedSourcesEnabled()
+                && (($block !== null && ! $block->belongsToHostOrIsOrphan($host)) || isset($changed[$blockId]))) {
+                throw new AuthorizationException;
+            }
+            $changed[$blockId] = $blockId;
             if ($owned) {
                 $data = $node['data'];
                 unset($data['id']);
@@ -251,7 +260,6 @@ class CanvasPersistence
             }
             $placement = new (TgsModels::placement())(['block_id' => $blockId]);
             $this->placeAtOptionalIndex($placement, $this->group($type, $id, $slot), null);
-            $changed[] = $blockId;
         }
     }
 
@@ -362,6 +370,8 @@ class CanvasPersistence
         string $blockId,
         ?int $position = null,
     ): ?BlockPlacement {
+        TgsAuthorization::requireSharedSources();
+
         return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $blockId, $position): ?BlockPlacement {
             // Этап 4: a soft-deleted block sits in the trash — reject inserting a reference to
             // it exactly like a non-existent block, rather than resurrecting it as a live
@@ -425,7 +435,10 @@ class CanvasPersistence
         array $data,
     ): void {
         DB::transaction(function () use ($host, $blockId, $containerType, $containerId, $slot, $position, $data): void {
-            $draft = TgsModels::block()::findOrFail($blockId);
+            $draft = TgsModels::block()::lockForUpdate()->findOrFail($blockId);
+            if (! TgsAuthorization::sharedSourcesEnabled() && $draft->committed_at !== null) {
+                throw new AuthorizationException;
+            }
             app(TgsInsertionPolicy::class)->ensureSubtree($draft->id, $containerType, $containerId, $slot, $host);
             $placement = new (TgsModels::placement())(['block_id' => $blockId]);
             $this->placeAtOptionalIndex($placement, $this->group($containerType, $containerId, $slot), $position);
@@ -519,6 +532,8 @@ class CanvasPersistence
         string $sourceBlockId,
         ?int $position = null,
     ): ?Block {
+        TgsAuthorization::requireSharedSources();
+
         return DB::transaction(function () use ($targetHost, $containerType, $containerId, $slot, $sourceBlockId, $position): ?Block {
             if (TgsModels::block()::alive()->find($sourceBlockId) === null) {
                 return null;
@@ -561,6 +576,8 @@ class CanvasPersistence
         bool $detachNested = false,
         ?int $placementId = null,
     ): ?Block {
+        TgsAuthorization::requireSharedSources();
+
         return DB::transaction(function () use ($host, $containerType, $containerId, $slot, $foreignBlockId, $detachNested, $placementId): ?Block {
             $placement = $this->lockSelectedPlacement($this->group($containerType, $containerId, $slot), $foreignBlockId, $placementId);
 
@@ -1516,6 +1533,8 @@ class CanvasPersistence
         string $sourceBlockId,
         ?string $name,
     ): ?Block {
+        TgsAuthorization::requireSharedSources();
+
         return DB::transaction(function () use ($libraryHost, $pageHost, $containerType, $containerId, $slot, $sourceBlockId, $name): ?Block {
             $sourcePlacement = TgsModels::placement()::query()
                 ->where('container_type', $containerType)
@@ -1584,6 +1603,8 @@ class CanvasPersistence
      */
     public function adoptOrphanIntoLibrary(string $blockId): ?BlockPlacement
     {
+        TgsAuthorization::requireSharedSources();
+
         return DB::transaction(function () use ($blockId): ?BlockPlacement {
             $block = TgsModels::block()::find($blockId);
 

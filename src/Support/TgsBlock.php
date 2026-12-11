@@ -46,6 +46,12 @@ abstract class TgsBlock
         return null;
     }
 
+    /** @return class-string|null DTO serialized for delivery, including inline child-only DTOs. */
+    public static function deliveryDataClass(): ?string
+    {
+        return static::dataClass();
+    }
+
     public static function make(?string $name = null): static
     {
         return new static;
@@ -64,6 +70,17 @@ abstract class TgsBlock
     public function getIcon(): string|\BackedEnum|Htmlable|null
     {
         return $this->icon instanceof Closure ? ($this->icon)() : $this->icon;
+    }
+
+    /**
+     * Text inputs a model may author. A block can request generation-only input
+     * (e.g. an image prompt). Its delivery fields are still defined by dataClass().
+     *
+     * @return array<string, array{description: string, nullable?: bool}>
+     */
+    public function generationFields(): array
+    {
+        return [];
     }
 
     /** Own editable data fields; sites override this together with dataClass().

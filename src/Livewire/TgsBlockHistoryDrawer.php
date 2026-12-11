@@ -62,6 +62,7 @@ class TgsBlockHistoryDrawer extends Component implements HasActions, HasSchemas
     #[Locked]
     public bool $readonly = false;
 
+    #[Locked]
     public ?string $historyBlockId = null;
 
     public function hydrate(): void
@@ -96,11 +97,7 @@ class TgsBlockHistoryDrawer extends Component implements HasActions, HasSchemas
             return false;
         }
 
-        $host = $this->host();
-
-        return ($block->owner_container_type === $host->containerType
-                && $block->owner_container_id === $host->containerId)
-            || $block->owner_container_type === 'orphan';
+        return $block->belongsToHostOrIsOrphan($this->host());
     }
 
     private function guardWritable(): void

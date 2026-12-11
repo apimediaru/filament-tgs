@@ -244,6 +244,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     private function libraryHost(): HostDescriptor
     {
+        TgsAuthorization::requireSharedSources();
+
         return TgsModels::canvas()::named(TgsNamedCanvas::BlockLibrary)->hostDescriptor();
     }
 
@@ -253,7 +255,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function isLibraryHost(): bool
     {
-        return $this->host() == $this->libraryHost();
+        return TgsAuthorization::sharedSourcesEnabled() && $this->host() == $this->libraryHost();
     }
 
     /**
@@ -505,8 +507,15 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      * смонтированному хосту — т.е. это ссылка (insertReference), а не собственный/orphan-блок.
      * Гейтит read-only UI в _node.blade.php (скрытые edit/lock/add-в-слот кнопки).
      */
+    private function authorizeBlockRead(string $blockId): void
+    {
+        abort_if(! TgsAuthorization::sharedSourcesEnabled() && ! $this->blockBelongsToHost($blockId), 403);
+    }
+
     public function isForeignBlock(string $blockId): bool
     {
+        $this->authorizeBlockRead($blockId);
+
         return TgsModels::block()::find($blockId) !== null && ! $this->blockBelongsToHost($blockId);
     }
 
@@ -523,6 +532,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function isReferencePlacement(int $placementId, string $blockId): bool
     {
+        $this->authorizeBlockRead($blockId);
+
         return TgsModels::placement()::query()->where('block_id', $blockId)->where('id', '<', $placementId)->exists();
     }
 
@@ -579,6 +590,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function usagePlacesCount(string $blockId): int
     {
+        $this->authorizeBlockRead($blockId);
+
         return count(app(CanvasPersistence::class)->resolveUsagePlaces($blockId));
     }
 
@@ -597,6 +610,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function blockPlacementsCount(string $blockId): int
     {
+        $this->authorizeBlockRead($blockId);
+
         return TgsModels::placement()::query()->where('block_id', $blockId)->count();
     }
 
@@ -608,6 +623,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function nestedLiveDescendantsCount(string $blockId): int
     {
+        $this->authorizeBlockRead($blockId);
+
         return app(CanvasPersistence::class)->countLiveDescendants($blockId);
     }
 
@@ -638,6 +655,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function usagePlaces(string $blockId): array
     {
+        $this->authorizeBlockRead($blockId);
+
         $resolver = app(HostLabelResolver::class);
 
         return array_map(
@@ -814,6 +833,10 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     #[Computed]
     public function getPickerBlocksProperty(): array
     {
+        if ($this->pickerParentId !== null) {
+            $this->authorizeBlockRead($this->pickerParentId);
+        }
+
         $parentType = $this->pickerParentId !== null
             ? TgsModels::block()::find($this->pickerParentId)?->type
             : null;
@@ -847,6 +870,10 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     #[Computed]
     public function getLibraryBlocksProperty(): array
     {
+        if (! TgsAuthorization::sharedSourcesEnabled()) {
+            return [];
+        }
+
         $nodes = app(CanvasTreeReader::class)->read($this->libraryHost());
 
         $allowedTypes = array_column($this->getPickerBlocksProperty(), 'type');
@@ -906,6 +933,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
 
     private function insertExistingBlock(string $blockId, bool $asCopy): void
     {
+        TgsAuthorization::requireSharedSources();
+
         $this->guardWritable();
 
         $target = $this->resolvePickerTarget();
@@ -960,6 +989,10 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     #[Computed]
     public function getCollectionsProperty(): array
     {
+        if (! TgsAuthorization::sharedSourcesEnabled()) {
+            return [];
+        }
+
         return TgsModels::collection()::query()->get()
             ->map(static fn (Collection $collection): array => [
                 'id' => $collection->id,
@@ -980,6 +1013,10 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function collectionBlocks(int $collectionId): array
     {
+        if (! TgsAuthorization::sharedSourcesEnabled()) {
+            return [];
+        }
+
         $collection = TgsModels::collection()::find($collectionId);
         if ($collection === null) {
             return [];
@@ -1021,6 +1058,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function insertFromCollection(int $collectionId, array $blockIds): void
     {
+        TgsAuthorization::requireSharedSources();
+
         $this->guardWritable();
 
         $target = $this->resolvePickerTarget();
@@ -1098,7 +1137,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     public function addToLibraryAction(): Action
     {
         return Action::make('addToLibraryAction')
-            ->visible(fn (): bool => Gate::allows('tgs.manageLibrary'))
+            ->authorize(fn (): bool => TgsAuthorization::sharedSourcesEnabled() && Gate::allows('tgs.manageLibrary'))
             ->label(__('tgs::filament.tgs.actions.add_to_library.label'))
             ->schema([
                 TextInput::make('name')
@@ -1202,6 +1241,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     public function insertFromCollectionAction(): Action
     {
         return Action::make('insertFromCollectionAction')
+            ->authorize(fn (): bool => TgsAuthorization::sharedSourcesEnabled())
             ->modalHeading(function (array $arguments): string {
                 $collection = TgsModels::collection()::find((int) $arguments['collection']);
                 $fallback = __('tgs::filament.tgs.canvas.collections.tab_collections');
@@ -1247,6 +1287,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     public function insertFromTokenAction(): Action
     {
         return Action::make('insertFromTokenAction')
+            ->authorize(fn (): bool => TgsAuthorization::sharedSourcesEnabled())
             ->modalHeading(__('tgs::filament.tgs.canvas.token.heading'))
             ->schema([
                 TextInput::make('token')
@@ -1563,6 +1604,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     public function deleteBlockAction(): Action
     {
         return Action::make('deleteBlockAction')
+            ->authorize(fn (array $arguments): bool => TgsAuthorization::sharedSourcesEnabled() || $this->blockBelongsToHost($arguments['block'] ?? ''))
             ->requiresConfirmation()
             ->color('danger')
             ->modalHeading(function (array $arguments): string {
@@ -1697,6 +1739,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     public function detachBlockAction(): Action
     {
         return Action::make('detachBlockAction')
+            ->authorize(fn (): bool => TgsAuthorization::sharedSourcesEnabled())
             ->label(__('tgs::filament.tgs.actions.detach.label'))
             ->modalHeading(__('tgs::filament.tgs.canvas.detach.heading'))
             ->modalDescription(__('tgs::filament.tgs.canvas.detach.description'))
@@ -1751,6 +1794,7 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
     public function editBlockAction(): Action
     {
         return Action::make('editBlockAction')
+            ->authorize(fn (array $arguments): bool => TgsAuthorization::sharedSourcesEnabled() || $this->blockBelongsToHost($arguments['block'] ?? ''))
             ->databaseTransaction()
             ->beforeFormValidated(function (Action $action, array $arguments): void {
                 $schema = $this->getMountedActionSchema();
@@ -1992,6 +2036,8 @@ class TgsCanvas extends Component implements HasActions, HasSchemas
      */
     public function lockState(string $blockId): array
     {
+        $this->authorizeBlockRead($blockId);
+
         return [
             'effectivelyLocked' => TgsBlock::isBlockEffectivelyLocked($blockId),
             'directlyLocked' => TgsBlock::isBlockLocked($blockId),

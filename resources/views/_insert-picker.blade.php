@@ -2,6 +2,7 @@
 (TgsCanvas::insertBlockAction()) — replaces the hand-rolled Alpine backdrop+panel this used to be
 inline in tgs-canvas.blade.php. Pure presentation partial: no wrapping divs/backdrop/close button
 here, Filament's own action-modal chrome already provides all of that (heading, backdrop, cancel). --}}
+@php($showSharedSources = ! $isLibraryHost && \ApiMedia\Tgs\Support\TgsAuthorization::sharedSourcesEnabled())
 <div>
     {{-- Вкладки дровера (срез 2a-2): «Новый» — прежняя галерея типов блоков,
     «Из библиотеки» — переиспользуемые блоки (Task 2, getLibraryBlocksProperty()).
@@ -18,7 +19,7 @@ here, Filament's own action-modal chrome already provides all of that (heading, 
         >
             {{ __('tgs::filament.tgs.canvas.library.tab_new') }}
         </x-filament::tabs.item>
-        @unless ($isLibraryHost)
+        @if ($showSharedSources)
             <x-filament::tabs.item
                 :active="$pickerTab === 'library'"
                 wire:click="$set('pickerTab', 'library')"
@@ -37,7 +38,7 @@ here, Filament's own action-modal chrome already provides all of that (heading, 
             >
                 {{ __('tgs::filament.tgs.canvas.token.tab_token') }}
             </x-filament::tabs.item>
-        @endunless
+        @endif
     </x-filament::tabs>
 
     @if ($pickerTab === 'new')
@@ -69,7 +70,7 @@ here, Filament's own action-modal chrome already provides all of that (heading, 
                 </div>
             @endforeach
         </div>
-    @elseif ($pickerTab === 'library' && !$isLibraryHost)
+    @elseif ($pickerTab === 'library' && $showSharedSources)
         {{-- Вставить как: тогл asCopy живёт в Alpine (не в Livewire) — переключение
         не должно триггерить сетевой round-trip, читается только в момент клика по
         карточке через интерполяцию в wire:click. --}}
@@ -108,7 +109,7 @@ here, Filament's own action-modal chrome already provides all of that (heading, 
                 </div>
             @endif
         </div>
-    @elseif ($pickerTab === 'collections' && !$isLibraryHost)
+    @elseif ($pickerTab === 'collections' && $showSharedSources)
         {{-- Task 4 (block collections): каждая карточка — сама коллекция, не блок; клик
         открывает модалку выбора верхнеуровневых блоков коллекции (insertFromCollectionAction). --}}
         @if ($collections === [])
@@ -131,7 +132,7 @@ here, Filament's own action-modal chrome already provides all of that (heading, 
                 @endforeach
             </div>
         @endif
-    @elseif ($pickerTab === 'token' && !$isLibraryHost)
+    @elseif ($pickerTab === 'token' && $showSharedSources)
         {{-- §Token-срез: no curated list to click, unlike the library/collections tabs — just
         a short explainer and a button that mounts insertFromTokenAction() (Task 3), a nested
         Filament Action whose OWN schema (TextInput + Radio) and validation render inside its
