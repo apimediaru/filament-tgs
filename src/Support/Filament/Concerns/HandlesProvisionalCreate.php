@@ -71,10 +71,20 @@ trait HandlesProvisionalCreate
             $this->storeDraftForm($draftKey);
         }
 
-        parent::create($another);
+        try {
+            parent::create($another);
+        } finally {
+            if ($draftKey !== null && $record instanceof HasProvisionalRecord) {
+                $provisional = $record::findProvisional($this->draft);
 
-        if ($draftKey !== null && $record instanceof HasProvisionalRecord && $record::findProvisional($this->draft) === null) {
-            Cache::forget($draftKey);
+                if ($provisional === null || ! $record->is($provisional)) {
+                    Cache::forget($draftKey);
+                } elseif ($this->record === null || ! $record->isProvisional()) {
+                    // Validation and transaction rollbacks can leave Filament without the current draft.
+                    $this->record = $provisional;
+                    $this->form->model($provisional);
+                }
+            }
         }
 
         // Filament clears the record after a successful "create another".

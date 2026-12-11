@@ -111,14 +111,24 @@ class WorkbenchTest extends TestCase
         $this->actingAs(User::query()->create(['name' => 'Editor', 'email' => 'editor@tgs.test', 'password' => 'password']));
 
         $query = ['draft' => 'collection-halt'];
-        Event::listen(RecordCreated::class, static function (): never {
-            throw (new Halt)->rollBackDatabaseTransaction();
+        $halt = true;
+        Event::listen(RecordCreated::class, static function () use (&$halt): void {
+            if ($halt) {
+                $halt = false;
+
+                throw (new Halt)->rollBackDatabaseTransaction();
+            }
         });
-        Livewire::withQueryParams($query)->test(CreateCollection::class)
-            ->set('data.name', 'Unfinished collection')->call('create')->assertNoRedirect();
+        $form = Livewire::withQueryParams($query)->test(CreateCollection::class)
+            ->set('data.name', 'Unfinished collection')->call('createAnother')->assertNoRedirect()->assertNoJs();
 
         $this->assertSame(0, Collection::query()->count());
+        $draft = Collection::findProvisional('collection-halt');
+        $this->assertNotNull($draft);
         Livewire::withQueryParams($query)->test(CreateCollection::class)->assertSet('data.name', 'Unfinished collection');
+
+        $form->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertTrue(Collection::query()->sole()->is($draft));
     }
 
     /**
@@ -135,6 +145,8 @@ class WorkbenchTest extends TestCase
         $form->call('createAnother')->assertHasFormErrors(['name' => 'required'])->assertNoRedirect()->assertNoJs();
         $first = $model::findProvisional('first-tab');
         $this->assertNotNull($first);
+        $this->assertSame('first-tab', $form->get('draft'));
+        $this->assertTrue($first->is($form->get('record')));
 
         $form->fillForm(['name' => 'First record'])->call('createAnother')->assertHasNoFormErrors()->assertNoRedirect();
         $redirect = $form->__get('effects')['xjs'][0]['params'][0] ?? null;
