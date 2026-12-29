@@ -32,6 +32,8 @@ jobs:
           coverage: none
       - run: composer update --prefer-dist --no-interaction
       - run: composer test
+      # Build the provider manifest before parallel Larastan workers boot Testbench.
+      - run: php vendor/bin/testbench package:discover
       - run: composer analyse
       - run: composer lint
       - uses: actions/setup-node@v4
