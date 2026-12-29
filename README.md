@@ -11,7 +11,7 @@ Namespace `ApiMedia\Tgs`. Вывод — типизированный JSON; фр
 ```bash
 composer require filament/filament:'^5.0'
 php artisan filament:install --panels
-composer require apimediaru/filament-tgs:'^0.2' -W
+composer require apimediaru/filament-tgs:'^0.3' -W
 php artisan vendor:publish --tag=tgs-config
 php artisan vendor:publish --provider='Spatie\MediaLibrary\MediaLibraryServiceProvider' --tag=medialibrary-migrations
 php artisan migrate
@@ -32,6 +32,18 @@ use App\Models\Page;
 
 return $panel->plugin(TgsPlugin::make()->hosts([Page::class]));
 ```
+
+### Обновление с 0.2
+
+Выполните `composer require apimediaru/filament-tgs:'^0.3' -W`. Если приложение
+напрямую подключает `exileofaranei/laravel-list-ordering`, проверьте, что его
+ограничение допускает `^0.2.1`. Пересчитывать ранги и менять схему БД не требуется.
+
+По умолчанию общие источники остаются доступны. Для изоляции канвасов подключите
+`TgsPlugin::isolatedCanvases()` и передайте замыкание, которое принимает
+`ApiMedia\Tgs\Models\Canvas` и возвращает `true`, если пользователь может
+редактировать запись хоста. В этом режиме редактор разрешает работать только
+с собственными блоками хоста. Библиотека, коллекции и вставка по токену отключены.
 
 ### Тема выбранной панели
 
@@ -952,6 +964,17 @@ Gate::define('tgs.deleteEverywhere', fn (User $user): bool => $user->can('manage
 системой ролей. Альтернатива: `->permissions(['tgs.access' => 'edit_content'])`.
 По умолчанию `tgs.access` разрешён авторизованному пользователю, три остальных —
 запрещены. Явный Gate сайта имеет приоритет. Зависимости от Spatie Permission нет.
+
+## JSON Schema
+
+Для хоста с ключом `page` сохраните схему выдачи `getContent()` в файл.
+
+```bash
+php artisan tgs:json-schema page > page.schema.json
+```
+
+Команда учитывает зарегистрированные блоки и правила их вложенности. Вместо
+ключа можно передать имя класса зарегистрированного хоста.
 
 ## TypeScript
 

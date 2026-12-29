@@ -11,7 +11,7 @@
         "spatie/laravel-data": "^4.20",
         "spatie/laravel-package-tools": "^1.0",
         "spatie/laravel-typescript-transformer": "^2.6",
-        "exileofaranei/laravel-list-ordering": "^0.1.1",
+        "exileofaranei/laravel-list-ordering": "^0.2.1",
         "dereuromark/media-embed": "^1.0",
         "jfcherng/php-diff": "^7.0",
         "davidhsianturi/blade-bootstrap-icons": "^2.1",
