@@ -5,6 +5,11 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+### Fixed
+
+- Upgrade `exileofaranei/laravel-list-ordering` to `^0.2.1` and preserve database
+  order when assembling blocks with numeric-looking ranks such as `11` and `2`.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

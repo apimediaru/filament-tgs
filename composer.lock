@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "8ceffb7e6e583d4c3d11303aa68193be",
+    "content-hash": "db6d05d87180981b36e6c6c6efe2b482",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -1475,16 +1475,16 @@
         },
         {
             "name": "exileofaranei/laravel-list-ordering",
-            "version": "v0.1.1",
+            "version": "v0.2.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/ExileofAranei/laravel-list-ordering.git",
-                "reference": "085f4d47ce113c8b2ae157b21049f656eae6ae48"
+                "reference": "8587ea5dc97b6c9256d9efa4d4c357d345090b3f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/ExileofAranei/laravel-list-ordering/zipball/085f4d47ce113c8b2ae157b21049f656eae6ae48",
-                "reference": "085f4d47ce113c8b2ae157b21049f656eae6ae48",
+                "url": "https://api.github.com/repos/ExileofAranei/laravel-list-ordering/zipball/8587ea5dc97b6c9256d9efa4d4c357d345090b3f",
+                "reference": "8587ea5dc97b6c9256d9efa4d4c357d345090b3f",
                 "shasum": ""
             },
             "require": {
@@ -1545,7 +1545,7 @@
             ],
             "support": {
                 "issues": "https://github.com/ExileofAranei/laravel-list-ordering/issues",
-                "source": "https://github.com/ExileofAranei/laravel-list-ordering/tree/v0.1.1"
+                "source": "https://github.com/ExileofAranei/laravel-list-ordering/tree/v0.2.1"
             },
             "funding": [
                 {
@@ -1553,7 +1553,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-07-25T18:09:00+00:00"
+            "time": "2026-12-23T15:39:56+00:00"
         },
         {
             "name": "filament/actions",
