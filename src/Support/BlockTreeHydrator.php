@@ -9,6 +9,7 @@ use RuntimeException;
 use function array_keys;
 use function explode;
 use function str_contains;
+use function strcmp;
 use function usort;
 
 class BlockTreeHydrator
@@ -39,7 +40,9 @@ class BlockTreeHydrator
         }
         foreach ($childrenIndex as &$slots) {
             foreach ($slots as &$list) {
-                usort($list, static fn ($a, $b) => $a['position'] <=> $b['position']);
+                usort($list, static fn ($a, $b) => is_string($a['position']) && is_string($b['position'])
+                    ? strcmp($a['position'], $b['position'])
+                    : $a['position'] <=> $b['position']);
             }
         }
         unset($slots, $list);

@@ -87,17 +87,15 @@ class BlockTreeAssemblerTest extends TestCase
     #[Test]
     public function root_blocks_are_assembled_in_rank_order_not_creation_or_id_order(): void
     {
-        // B1 is created and placed first, and sorts first alphabetically — but its rank is
-        // the later one. If assemble() sorted by creation order/id instead of rank, this
-        // would come back [B1, M1].
+        // B1 comes first by creation time and ID. Ranks use byte order, so "11" precedes "2".
         Block::factory()->content(['body' => 'b'])->withId('B1')->create([
             'owner_container_type' => 'news', 'owner_container_id' => '42']);
         BlockPlacement::forceCreate(['container_type' => 'news', 'container_id' => '42',
-            'slot' => 'content_builder_value', 'rank' => '000005', 'block_id' => 'B1']);
+            'slot' => 'content_builder_value', 'rank' => '2', 'block_id' => 'B1']);
         Block::factory()->content(['body' => 'm'])->withId('M1')->create([
             'owner_container_type' => 'news', 'owner_container_id' => '42']);
         BlockPlacement::forceCreate(['container_type' => 'news', 'container_id' => '42',
-            'slot' => 'content_builder_value', 'rank' => '000001', 'block_id' => 'M1']);
+            'slot' => 'content_builder_value', 'rank' => '11', 'block_id' => 'M1']);
 
         $assembled = app(BlockTreeAssembler::class)->assemble($this->host);
 
