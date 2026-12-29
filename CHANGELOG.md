@@ -5,8 +5,22 @@ breaking changes; patch releases preserve the public API.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- Opt into host-level access checks with `TgsPlugin::isolatedCanvases()`.
+  This mode restricts editing to blocks owned by the host and disables shared
+  sources, including the library, collections and token-based insertion.
+- Export a registered host's delivery schema from the active block registry
+  with `php artisan tgs:json-schema <host>`.
+- Describe text inputs for content generation with `TgsBlock::generationFields()`
+  independently of the fields delivered to the frontend.
+
 ### Fixed
 
+- Keep the provisional record bound to the create form after validation
+  fails or a database transaction rolls back.
 - Upgrade `exileofaranei/laravel-list-ordering` to `^0.2.1` and preserve database
   order when assembling blocks with numeric-looking ranks such as `11` and `2`.
 
@@ -163,7 +177,8 @@ breaking changes; patch releases preserve the public API.
 - Demo seeding preserves existing edited content and account passwords.
 - Collection and lock action labels respect the active locale.
 
-[Unreleased]: https://github.com/apimediaru/filament-tgs/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/apimediaru/filament-tgs/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/apimediaru/filament-tgs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/apimediaru/filament-tgs/compare/v0.1.7...v0.2.0
 [0.1.7]: https://github.com/apimediaru/filament-tgs/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/apimediaru/filament-tgs/compare/v0.1.5...v0.1.6
